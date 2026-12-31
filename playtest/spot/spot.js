@@ -24,8 +24,8 @@ function build(f, find) {
     players: f.life.map((life, i) => ({ name: 'P' + i, deck: [], life })), seed: 1, first: f.active ?? 0, mulligans: false, shuffle: false, startStep: 'main1',
     setup(g) {
       for (let i = 0; i < n; i++) { for (let k = 0; k < 15; k++) g.newCard(filler, i, 'library'); for (let k = 0; k < Math.max(3, f.hand?.[i] ?? 3); k++) g.newCard(filler, i, 'hand'); for (const c of f.grave?.[i] || []) { const d = find(c); if (d) g.newCard(d, i, 'graveyard'); } }
-      const ids = []; for (const c of f.cards) {
-        const d = c.token ? null : find(c.name), id = g.newCard(d || filler, c.who, 'battlefield'), o = g.obj(id); ids.push(id); o.since = -2; o.tapped = !!c.tapped; if (c.attacking != null) o.attacking = 'p' + c.attacking;
+      const ids = [], young = new Set(f.young); for (const c of f.cards) { // young: here since its player's last upkeep, for Echo
+        const d = c.token ? null : find(c.name), id = g.newCard(d || filler, c.who, 'battlefield'), o = g.obj(id); ids.push(id); o.since = -2; if (!young.delete(`${c.name}|${c.who}`)) (o.marks ||= {}).echo = true; o.tapped = !!c.tapped; if (c.attacking != null) o.attacking = 'p' + c.attacking;
         if (!d) { o.def = tokenDef({ name: c.name, types: c.types || ['creature'], subtypes: c.subtypes || [], colors: c.colors, power: c.pt?.[0] ?? 1, toughness: c.pt?.[1] ?? 1, text: c.text }); o.defs = [o.def]; o.token = !!c.token; }
         o.counters = { ...(o.def.loyalty ? { loyalty: o.def.loyalty } : {}), ...(c.counters || {}) };
       }
@@ -125,20 +125,23 @@ export function spot(before, after, find, { most = 90, said = [] } = {}) {
     best.r.seen.life.forEach((l, i) => { const d = after.life[i] - l; if (d) { const old = s.find(x => x.do === 'life' && x.who === i); next.push([...s.filter(x => x !== old), { do: 'life', who: i, n: (old?.n || 0) + d }]); } });
     let win = null; for (const c of next) { if (tries >= most) break; const v = look1(c); if (v.cost < (win || best).cost - 1e-9) win = v; } if (win) { best = win; going = true; }
   }
-  const m = new Map(); for (const t of best.r.triggers) { const k = `${t.name}|${t.who}|${t.text}`; m.has(k) ? m.get(k).times++ : m.set(k, { ...t, times: 1 }); }
+  const m = new Map(); for (const t of best.r.triggers) { const k = `${t.name}|${t.who}|${t.text}`; m.has(k) ? m.get(k).times++ : m.set(k, { ...t, times: 1, ...(/, [^.]*\badds? (?:\{|an additional|one mana|\w+ mana|that much)/i.test(t.text) && { mana: true }) }); }
   const list = [...m.values()]; effects(best.r.g, list, P);
   return { story: best.story.map(({ swap, ...t }) => t), triggers: list, left: apart(best.r.seen, after), cost: best.cost, tries, seen: best.r.seen };
 }
 
 /** Goes through a film picture by picture and remembers who attacked this turn. next(frame) -> what spot() says, or null for the first. */
 export class Spotter {
-  constructor(find, options) { this.find = find; this.options = options; this.last = null; this.attacked = new Set(); }
-  next(frame, more) {
+  constructor(find, options) { this.find = find; this.options = options; this.last = null; this.attacked = new Set(); this.young = []; }
+  next(frame, extra) {
     const before = this.last; this.last = frame; if (!before) return null;
     if (before.active !== undefined && before.active !== frame.active) this.attacked.clear();
     for (const c of before.cards) if (c.attacking != null) this.attacked.add(c.who);
-    const r = spot({ ...before, attacked: [...this.attacked] }, frame, this.find, { ...this.options, ...more });
-    if (before.active === undefined) { const w = r.story.find(t => t.do === 'step' && t.step === 'upkeep'); if (w) this.attacked.clear(); } return r;
+    const r = spot({ ...before, attacked: [...this.attacked], young: this.young }, frame, this.find, { ...this.options, ...extra });
+    if (before.active === undefined) { const w = r.story.find(t => t.do === 'step' && t.step === 'upkeep'); if (w) this.attacked.clear(); }
+    for (const t of r.story) if (t.do === 'step' && t.step === 'upkeep') this.young = this.young.filter(k => +k.split('|')[1] !== t.active);
+    if (before.active !== undefined && before.active !== frame.active) this.young = this.young.filter(k => +k.split('|')[1] !== frame.active);
+    const who = c => `${c.name}|${c.who}`; this.young.push(...more(before.cards.map(who), frame.cards.map(who))); return r;
   }
 }
 

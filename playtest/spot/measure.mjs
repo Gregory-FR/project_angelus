@@ -23,7 +23,7 @@ for (let seed = from; seed < from + games; seed++) {
         if (!last) eye.next(now);
         if (last && w !== words) {
           const real = bag(g.s.log.slice(mark).filter(l => l.trigger).map(l => [`${l.text.slice(0, l.text.indexOf(' triggers: '))}|${l.player}`, 1])), t0 = Date.now(), res = eye.next(now); ms += Date.now() - t0; tries += res.tries; pairs++;
-          const said = bag(res.triggers.map(t => [`${t.name}|${t.who}`, t.times])); let bad = false; if (!real.size) { quiet++; if (said.size) fake++; }
+          const said = bag(res.triggers.filter(t => !t.mana).map(t => [`${t.name}|${t.who}`, t.times])); let bad = false; if (!real.size) { quiet++; if (said.size) fake++; }
           for (const [k, n] of real) { const h = Math.min(n, said.get(k) || 0); truth += n; found += h; if (h < n) { bad = true; tick(missed, (g.s.log.slice(mark).find(l => l.trigger && l.text.startsWith(k.split('|')[0]))?.cause || '?').replace(/^[A-Z].*? (enter|die|attack|deal|is |was |leave|left|gain|draw|cast|lose|block|became|become)/, '… $1').replace(/\d+/g, 'N')); } }
           for (const [k, n] of real) late.r.set(k, n - Math.min(n, said.get(k) || 0)); // one picture too early or too late is fine
           for (const [k, n] of said) { const x = n - Math.min(n, real.get(k) || 0), y = Math.min(x, old.r.get(k) || 0); if (y) { found += y; right += y; } late.s.set(k, x - y); } for (const [k, n] of late.r) { const y = Math.min(n, old.s.get(k) || 0); if (y) { found += y; right += y; } late.r.set(k, n - y); } old = late; late = { r: new Map(), s: new Map() };

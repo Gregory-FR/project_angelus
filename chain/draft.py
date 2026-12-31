@@ -26,7 +26,7 @@ def lines(found, seats):
     P = found["players"]; out = []
     for f in found["found"]:
         at = f["from"] + .6; left = list(f["life"]); room = max(2.0, f["to"] - at - 1)
-        shown = [t for t in f["triggers"] if say(t, P)]; want = [min(6, .35 * (t["times"] - 1)) + 1.4 for t in shown]; k = min(1, room / max(.1, sum(want)))
+        shown = [t for t in f["triggers"] if not t.get("mana") and say(t, P)]; want = [min(6, .35 * (t["times"] - 1)) + 1.4 for t in shown]; k = min(1, room / max(.1, sum(want)))
         for t, w in zip(shown, want):
             w *= k; over = max(0, w - 1.2 * k) if t["times"] > 1 else 0; text = say(t, P); out.append((at, f'{script.clock(at)} | {t["name"]} | bar {seats[t["who"]]}{f" x{t["times"]} over {over:.1f}s" if t["times"] > 1 else ""} text "{text}" for {max(3.2, over + 2.6):.1f}s'))
             d = t["did"]["life"]
