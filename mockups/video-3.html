@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Video 3: card in the margin</title><link rel="stylesheet" href="film.css"><style>
+.film{left:352px;top:102px;width:1536px;height:876px}.edge{position:absolute;left:352px;width:1536px;height:102px;display:flex;align-items:center;justify-content:space-around}.t{top:0}.b{bottom:0}.now{background:#2b2f33;padding:0 26px;height:100%}
+.side{position:absolute;left:30px;top:280px;width:292px;z-index:6;animation:up .5s cubic-bezier(.2,.9,.2,1) both}.side .c{margin:0}.side img{width:292px;border-radius:14px;display:block}@keyframes up{from{transform:translateX(-340px)}}
+.bar{left:0;top:712px;height:132px;padding:0 60px 0 352px;clip-path:inset(0 0 0 0);animation:w .6s .35s cubic-bezier(.2,.9,.2,1) both}@keyframes w{from{clip-path:inset(0 100% 0 0)}}
+.bar p{font-size:38px;margin:0}.bar b{font:700 60px/1 Grenze,serif}.bar .arrow{color:#aab0b3}
+</style><body><div class="film"></div>
+<div class="edge t"><div class="pl cal now"><span class="life hit">36</span><span class="name">Cal</span></div><div class="pl dee"><span class="life">33</span><span class="name">Dee</span></div></div>
+<div class="edge b"><div class="pl ana"><span class="life hit">30</span><span class="name">Ana</span></div><div class="pl ben"><span class="life">18</span><span class="name">Ben</span></div></div>
+<div class="bar"><p style="margin-left:24px"><span class="name ana">Ana</span> drains</p><b class="name cal">Cal</b><p>for 1</p></div>
+<div class="side"><i data-c="Blood Artist"></i></div>
+<script src="ids.js"></script><script src="common.js"></script><script src="film.js"></script>
