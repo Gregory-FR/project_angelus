@@ -9,7 +9,7 @@ HEAD = "video: t.mp4\nusual: pop right medium for 3s\napproved: no\n"
 
 class Base(unittest.TestCase):
     def setUp(self): self.t = tempfile.TemporaryDirectory(); self.p = os.path.join(self.t.name, "s.txt"); self.addCleanup(self.t.cleanup)
-    def put(self, body, head=HEAD): open(self.p, "w").write(head + body); return self.p
+    def put(self, body, head=HEAD): render.save(self.p, head + body); return self.p
     def plan(self, body, long=60, w=1920, h=1080): return render.plan(script.read(self.put(body)), {"long": long, "video": True, "w": w, "h": h, "fps": 30})
 
 
@@ -23,8 +23,8 @@ class Script(Base):
     def test_a_skipped_wrong_name_is_fine(self): self.assertEqual(len(script.read(self.put("0:01 | Nonsense | skip\n"))["cues"]), 1)
     def test_times(self): self.assertEqual(script.seconds("1:02:03.5"), 3723.5); self.assertEqual(script.seconds(script.clock(3723.5)), 3723.5); self.assertEqual(script.seconds(script.clock(59.96)), 60.0)
     def test_listening_again_keeps_directions(self):
-        c = lambda t, n: {"start": t, "card": n, "do": "show", "heard": "x", "unsure": False, "others": []}; script.write(self.p, "t.mp4", [c(1, "Shock")]); old = open(self.p).read().replace("| show ", "| huge ").replace("approved: no", "approved: yes")
-        script.write(self.p, "t.mp4", [c(1.4, "Shock"), c(9, "Opt")], keep=old); new = open(self.p).read(); self.assertIn("huge", new); self.assertEqual(new.count("Shock"), 1); self.assertIn("Opt", new); self.assertIn("approved: no", new)
+        c = lambda t, n: {"start": t, "card": n, "do": "show", "heard": "x", "unsure": False, "others": []}; script.write(self.p, "t.mp4", [c(1, "Shock")]); old = angelus.slurp(self.p).replace("| show ", "| huge ").replace("approved: no", "approved: yes")
+        script.write(self.p, "t.mp4", [c(1.4, "Shock"), c(9, "Opt")], keep=old); new = angelus.slurp(self.p); self.assertIn("huge", new); self.assertEqual(new.count("Shock"), 1); self.assertIn("Opt", new); self.assertIn("approved: no", new)
     def test_fingerprint_follows_the_screen_only(self):
         f = lambda b, h=HEAD: script.fingerprint(script.read(self.put(b, h))); a = f("0:01 | Shock | show\n"); self.assertEqual(a, f("# note\n0:01.0 | Shock | show | heard\n0:09 | Opt | skip\n", HEAD.replace("no", "yes"))); self.assertNotEqual(a, f("0:01 | Shock | big\n")); self.assertNotEqual(a, f("0:01 | Shock | show\n", HEAD.replace("right", "left")))
 

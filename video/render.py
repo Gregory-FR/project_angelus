@@ -20,6 +20,10 @@ def probe(path):
     return out
 
 
+def save(path, text):
+    with open(path, "w", encoding="utf-8") as f: f.write(text)
+
+
 def safe(name): return re.sub(r"[^A-Za-z0-9 ,'-]", "_", name)
 
 
@@ -96,11 +100,11 @@ def make(s, out, height=None, fps=None, test=False):
     if info["video"]: g.append(f"[0:v:0]fps={fps:.5g},scale={W2}:{H2}:force_original_aspect_ratio=increase,crop={W2}:{H2},setsar=1,format=yuv420p[b0]")
     elif bg and os.path.exists(bg): args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{info['long']:.3f}", "-i", bg]; g.append(f"[1:v]scale={W2}:{H2}:force_original_aspect_ratio=increase,crop={W2}:{H2},setsar=1,format=yuv420p[b0]")
     else: g.append(f"color=c=0x0f3d47:s={W2}x{H2}:r={fps:.5g}:d={info['long']:.3f},format=yuv420p[b0]")
-    n = 1 + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"; tmp = tempfile.mkdtemp()
+    n = 1 + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"; keep = tempfile.TemporaryDirectory(); tmp = keep.name
     for i, o in enumerate(items):
         a, long = o["from"], o["to"] - o["from"]; X, Y, h = o["x"] * W2, o["y"] * H2, max(8, round(o["h"] * H2)); mv = o["move"]; fin = .01 if mv == "cut" else .12 if mv != "fade" else .4; fo = min(.25, long / 3); u = f"((t-{a:.3f})/0.4)"; lbl = f"b{i + 1}"; en = f"enable='between(t,{a:.3f},{o['to']:.3f})'"
         if o["text"]:
-            tf = os.path.join(tmp, f"{i}.txt"); open(tf, "w", encoding="utf-8").write(o["text"]); fs = round(o["h"] * H2 * .8)
+            tf = os.path.join(tmp, f"{i}.txt"); save(tf, o["text"]); fs = round(o["h"] * H2 * .8)
             g.append(f"[{last}]drawtext=textfile='{tf}':expansion=none:fontsize={fs}:fontcolor=white:borderw={max(1, fs // 14)}:bordercolor=black:x='max(8,min(w-text_w-8,{X:.1f}-text_w/2))':y={Y:.1f}-text_h/2:alpha='min(1,max(0,min((t-{a:.3f})/0.25,({o['to']:.3f}-t)/{fo:.3f})))':{en}[{lbl}]"); last = lbl; continue
         pic, isstand = art(o["card"], o["crop"]); 
         if isstand: stand.add(o["card"])
@@ -113,7 +117,7 @@ def make(s, out, height=None, fps=None, test=False):
         if mv == "drop": y += f"-{(o['y'] + o['h'] / 2) * H2:.1f}*{ease}"
         g.append(f"[{last}][c{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:{en}[{lbl}]"); last = lbl
     if test: fs = max(12, H2 // 22); g.append(f"[{last}]drawtext=text='TEST  %{{pts\\:hms}}':fontsize={fs}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=5:x=8:y=8[end]"); last = "end"
-    gf = os.path.join(tmp, "graph.txt"); open(gf, "w", encoding="utf-8").write(";\n".join(g)); os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); q = ["-preset", "ultrafast", "-crf", "33", "-c:a", "aac", "-b:a", "64k"] if test else ["-preset", "slow", "-crf", "17", "-c:a", "aac", "-b:a", "256k"]
+    gf = os.path.join(tmp, "graph.txt"); save(gf, ";\n".join(g)); os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); q = ["-preset", "ultrafast", "-crf", "33", "-c:a", "aac", "-b:a", "64k"] if test else ["-preset", "slow", "-crf", "17", "-c:a", "aac", "-b:a", "256k"]
     run([*args, "-filter_complex_script", gf, "-map", f"[{last}]", *(["-map", "0:a:0"] if info["sound"] else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", *q, "-t", f"{info['long']:.3f}", "-movflags", "+faststart", out], "Making the video"); return items, sorted(stand)
 
 

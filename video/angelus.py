@@ -10,6 +10,10 @@ import script
 NUMBERS = {w: i for i, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve".split())} | {"a": 1, "an": 1, "another": 1, "twenty": 20, "fifteen": 15, "x": 5, "ex": 5, "some": 3, "many": 6, "hundred": 30}
 
 
+def slurp(path):
+    with open(path, encoding="utf-8") as f: return f.read()
+
+
 def tokens(heard):
     """'five goblin tokens' -> a cue for that many Goblin tokens."""
     import cards, sounds; kinds = {t for c in cards.load().values() for f in c["f"] if "—" in f["t"] and "Creature" in f["t"] for t in f["t"].split("—")[1].split()} | {"Treasure", "Clue", "Food", "Blood", "Map"}; known = {k.lower(): k for k in kinds}; low = [sounds.plain(h[0]).strip(".,!?;:\"'") for h in heard]; out = []
@@ -40,7 +44,7 @@ def main(a):
         if deckf:
             deck, bad = cards.read_deck(deckf)
             if bad: print("Not found in the deck list: " + ", ".join(bad))
-        t = time.time(); heard, who = listen.listen(path, opt("--with", "best"), deck); found = cues(heard, deck); keep = open(to, encoding="utf-8").read() if os.path.exists(to) else None; script.write(to, path, found, deckf, who, keep)
+        t = time.time(); heard, who = listen.listen(path, opt("--with", "best"), deck); found = cues(heard, deck); keep = slurp(to) if os.path.exists(to) else None; script.write(to, path, found, deckf, who, keep)
         with open(os.path.splitext(to)[0] + ".heard.txt", "w", encoding="utf-8") as f:  # everything that was said, to look things up in
             k = 0
             while k < len(heard): j = next((i for i in range(k + 6, min(k + 14, len(heard))) if heard[i][1] - heard[i - 1][2] > .25), min(k + 14, len(heard))); f.write(f"{script.clock(heard[k][1]):>8}  {' '.join(h[0] for h in heard[k:j])}\n"); k = j
@@ -58,10 +62,10 @@ def main(a):
         q = [c for c in s["cues"] if c["unsure"] and not c["do"].get("skip")]; print(f"\nThe script is fine. {sum(1 for c in s['cues'] if not c['do'].get('skip'))} on the screen, {sum(1 for c in s['cues'] if c['do'].get('skip'))} skipped." + (f" Still with a question mark: {', '.join(c['card'] for c in q)}." if q else "")); return 0
     t = time.time(); mark = script.fingerprint(s)
     if cmd == "test":
-        W, H = render.size(s, render.probe(s["head"]["video"])); items, stand = render.make(s, base + " test.mp4", height=360 if W >= H else 640, fps=15, test=True); n = render.stills(s, base + " test.mp4", base + " stills.png"); open(stamp, "w").write(mark)
+        W, H = render.size(s, render.probe(s["head"]["video"])); items, stand = render.make(s, base + " test.mp4", height=360 if W >= H else 640, fps=15, test=True); n = render.stills(s, base + " test.mp4", base + " stills.png"); render.save(stamp, mark)
         print(f"Test video: {base} test.mp4 ({os.path.getsize(base + ' test.mp4') / 1e6:.1f} MB, {time.time() - t:.0f} seconds)\nStills: {base} stills.png ({n} cues)" + (f"\nStill needs art: {', '.join(stand)}. Put a picture with that name in video/stock/own." if stand else "") + "\nHappy with it? Change 'approved: no' to 'approved: yes' in the script."); return 0
     if s["head"]["approved"].lower() != "yes": print("This script isn't approved. Watch the test, then change 'approved: no' to 'approved: yes' in the script."); return 1
-    if not os.path.exists(stamp) or open(stamp).read() != mark: print("The script has changed since the last test, or there was no test. Make a test first, so that you approve what you have seen."); return 1
+    if not os.path.exists(stamp) or slurp(stamp) != mark: print("The script has changed since the last test, or there was no test. Make a test first, so that you approve what you have seen."); return 1
     items, stand = render.make(s, base + " final.mp4"); print(f"Finished: {base} final.mp4 ({os.path.getsize(base + ' final.mp4') / 1e6:.1f} MB, {time.time() - t:.0f} seconds)" + (f"\nThis still has stand-in art: {', '.join(stand)}." if stand else "")); return 0
 
 

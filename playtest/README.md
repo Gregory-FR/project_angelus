@@ -16,4 +16,10 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 
 ## Progress
 
-See the end of this file. Update it with each step, because work may resume in a new session.
+- **Done:** rules engine (44 tests, hundreds of random games without a crash), the browser table with stack panel, trigger popup, manual moves, 2 to 4 players
+  (branch `feature/playtest-stack`), command line (`tools/play.mjs`), screenshots (`tools/shoot.cjs scene.cjs outdir [--video] [--phone]`).
+- **Done:** speech to script to test video (`video/`, branch `feature/video-script`, on top of the playtest branch).
+- **Next, playtest:** a serious polish of the table (the owner says it needs a lot of work), browser tests for dragging and the by-hand menu, playing whole games from
+  the command line, banding and more of guide parts 11 and 13 as tests. Then merge to `main` (the owner agreed: when finished and all tests pass).
+- **After that:** a new branch for recognising more triggers: `node tools/coverage.mjs --kind triggers --top 40` shows what's missing.
+- **Next, video:** Whisper as the listener (needs huggingface.co allowed), a recording of the owner's own voice as the real test, goblin art of their own.
