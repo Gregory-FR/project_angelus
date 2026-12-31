@@ -32,6 +32,8 @@ The routine: `node tools/learn.mjs` → read `open.md` → pick the *biggest gro
 | Lesson | How it showed | Checked in |
 |---|---|---|
 | **Intervening "if"** (603.4): only an "if" straight after the trigger. It is asked twice, as it triggers and as it resolves, and nothing in between counts | asked for by the owner. Two Ophiomancers both trigger and make one Snake; a creature blinked in response shares its name with itself for Guardian Project | `if.test` |
+| **An "if" about power and toughness asks what the creature is now, not what is printed** | the owner's test: Sigil Captain and a 3/3 under Elesh Norn, Grand Cenobite. It enters as a 1/1, triggers, and ends as 3/3 with two counters. Remove Elesh Norn in response and it gets nothing | `if.test` |
+| One name can be several cards. Say which one is meant | three different Elesh Norns, three different answers | - |
 
 ## About cards (from the owner)
 

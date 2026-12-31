@@ -742,6 +742,7 @@ const PLAYER_RULES = [
   S(/^creatures entering don't cause abilities to trigger$/i, () => ({ q: 'noEnterTriggers', filter: parseFilter('creature') })),
   S(/^if a creature attacking causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i, () => ({ q: 'double', on: 'attacks', filter: parseFilter('creature') })),
   S(/^if (.+?) entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i, m => { const f = parseFilter(m[1]); return f && { q: 'double', on: 'enters', filter: f }; }),
+  S(/^permanents entering don't cause abilities of permanents your opponents control to trigger$/i, () => ({ q: 'noEnterTriggers', foes: true, filter: parseFilter('permanent') })),
   S(/^if a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i, () => ({ q: 'double', on: 'dies', filter: parseFilter('creature') })),
   S(/^while you're searching your library, you may cast ~ from your library$/i, () => ({ q: 'castWhileSearching', zone: 'library' })),
   S(/^creature cards in graveyards and libraries can't enter the battlefield$/i, () => ({ q: 'noCreaturesBack', who: 'any' })),

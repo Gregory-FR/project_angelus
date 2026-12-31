@@ -24,3 +24,15 @@ test('Guardian Project: a creature that is blinked in response shares its name w
   t.cast('Grizzly Bears'); t.pass(2); assert.equal(t.stack().length, 1); t.cast('Cloudshift', 'Grizzly Bears'); t.pass(2); assert.equal(t.stack().length, 2); t.resolve(); assert.equal(hand(), 1); // the new one draws, the old one doesn't
 });
 test('Guardian Project: the second of the same name never triggers', () => { const t = table([{ field: ['Guardian Project', 'Grizzly Bears', ...L(2, 'Forest')], hand: ['Grizzly Bears'] }, {}]); t.cast('Grizzly Bears'); t.pass(2); assert.equal(t.stack().length, 0); });
+
+const captain = (norn, c, extra = []) => { const t = table([{ field: ['Sigil Captain', ...L(6, 'Mountain'), ...L(3, 'Swamp')], hand: [c, ...extra] }, { field: norn ? [norn] : [] }]); t.cast(c); t.pass(2); return t; };
+test('Sigil Captain: a 3/3 that enters as 1/1 under Elesh Norn, Grand Cenobite counts, and ends as 3/3', () => {
+  const t = captain('Elesh Norn, Grand Cenobite', 'Hill Giant'); assert.equal(t.stack().length, 1); assert.equal(t.pt('Hill Giant'), '1/1'); t.resolve(); assert.equal(t.pt('Hill Giant'), '3/3'); assert.equal(t.g.obj(t.id('Hill Giant')).counters['+1/+1'], 2); assert.equal(t.pt('Sigil Captain'), '1/1');
+});
+test('Sigil Captain: with Elesh Norn gone before it resolves, the creature is 3/3 again and gets nothing', () => {
+  const t = captain('Elesh Norn, Grand Cenobite', 'Hill Giant', ['Murder']); t.cast('Murder', 'Elesh Norn, Grand Cenobite'); t.resolve(); assert.equal(t.where('Elesh Norn, Grand Cenobite'), 'graveyard'); assert.equal(t.pt('Hill Giant'), '3/3'); assert.deepEqual(t.g.obj(t.id('Hill Giant')).counters, {});
+});
+test('Sigil Captain: a printed 1/1 dies to Grand Cenobite, and Mother of Machines stops the trigger', () => {
+  const t = captain('Elesh Norn, Grand Cenobite', 'Memnite'); assert.equal(t.stack().length, 0); assert.equal(t.where('Memnite'), 'graveyard');
+  const u = captain('Elesh Norn, Mother of Machines', 'Memnite'); assert.equal(u.stack().length, 0); assert.equal(u.pt('Memnite'), '1/1'); const v = captain(null, 'Memnite'); v.resolve(); assert.equal(v.pt('Memnite'), '3/3');
+});

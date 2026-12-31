@@ -52,7 +52,7 @@ export const triggerMethods = {
     let times = 1; if (e?.kinds) ctx.kinds = e.kinds;
     for (const [v, r] of this.ruleAbilities('doubleOf')) if (v.controller === you && (r.s.self ? v.id === c.id : r.s.attached ? this.obj(v.id)?.attachedTo === c.id : matches(r.s.filter, c, { you, self: v.id, chosenType: this.obj(v.id)?.chosen?.type }))) times++;
     for (const v of (before || this.field()).values()) for (const r of v.abilities) if (r.kind === 'playerRule' && r.q === 'double' && v.controller === you && e && e.type === r.on && e.ch && matches(r.filter, e.ch, { you, self: v.id }) && !hit.fromStack) times++;
-    if (e?.type === 'enters') for (const v of this.field().values()) for (const r of v.abilities) if (r.q === 'noEnterTriggers' && matches(r.filter, e.ch, { you: v.controller })) return;
+    if (e?.type === 'enters') for (const v of this.field().values()) for (const r of v.abilities) if (r.q === 'noEnterTriggers' && !(r.foes && v.controller === you) && matches(r.filter, e.ch, { you: v.controller })) return;
     for (let k = 0; k < times; k++) this.s.pend.push({ controller: you, source: c.id, name: c.name, ability: a, ch: c, ctx, cause: hit.cause || this.describe(e), extra: k > 0 });
   },
   /** Does this trigger condition fit this event? Gives what "it", "that player" and "that much" mean. */
