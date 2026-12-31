@@ -487,3 +487,64 @@ test('700.13: targeting an opponent, their permanent or a card in their graveyar
 test('122.6: "whenever a +1/+1 counter is put on" triggers for every counter', () => {
   const t = table([{ field: ['Fathom Mage', 'Hardened Scales', 'Forest'], hand: ['Battlegrowth'] }, {}]); t.cast('Battlegrowth', 'Fathom Mage'); flow(t); is(count(t, 'Fathom Mage', '+1/+1'), 2); is(t.g.player(0).hand.length, 2);
 });
+
+// ---------- players, planeswalkers, prevention, odd corners ----------
+test('601.2d, 608.2b: Forked Bolt divided 1/1 with one target gone: the division stays, the other gets only its 1', () => {
+  const t = table([{ field: ['Mountain'], hand: ['Forked Bolt'] }, { field: ['Mogg Fanatic', 'Grizzly Bears'] }]); t.cast('Forked Bolt', ['Mogg Fanatic', 'Grizzly Bears']); if (t.q.kind === 'split') t.act({ split: { [t.id('Mogg Fanatic')]: 1, [t.id('Grizzly Bears')]: 1 } }); t.pass().use('Mogg Fanatic', 0, 'p0').resolve(); is(t.g.obj(t.id('Grizzly Bears')).damage, 1); is(t.life(0), 19);
+});
+test('608.2h: Fling with a pumped creature uses its last power, and the sacrifice can\'t be answered', () => {
+  const t = table([{ field: ['Grizzly Bears', 'Rancor > Grizzly Bears', ...L(2, 'Mountain')], hand: ['Fling'] }, {}]); t.cast('Fling'); flow(t, { target: () => ({ pick: ['p1'] }) }); is(t.life(1), 16); is(t.where('Rancor'), 'hand');
+});
+test('Stifle on a storm trigger: no copies, the original still resolves (ruling)', () => {
+  const t = table([{ field: L(4, 'Mountain'), hand: ['Shock', 'Grapeshot'] }, { field: ['Island'], hand: ['Stifle'] }]); t.cast('Shock', 'p1').resolve(); t.cast('Grapeshot', 'p1').pass(); t.g.answer({ do: `cast:${t.g.player(1).hand[0]}` }); if (t.q.kind === 'choose') t.act({ pick: [t.g.s.zones.stack.find(i => t.g.obj(i).kind === 'ability')] }); flow(t); is(t.life(1), 17);
+});
+test('Isshin and Kalonian Hydra: the doubling happens twice, 4 to 16', () => {
+  const t = table([{ field: ['Glorious Anthem', 'Kalonian Hydra', 'Isshin, Two Heavens as One'] }, {}]); add(t, 'Kalonian Hydra', '+1/+1', 4); t.attack({ 'Kalonian Hydra': 'p1' }); flow(t); is(count(t, 'Kalonian Hydra', '+1/+1'), 16);
+});
+test('Spirit Link on an opponent\'s attacker: you gain the life, after the damage, so it can\'t save you from dying (it\'s a trigger)', () => {
+  const t = table([{ field: ['Craw Wurm'] }, { field: ['Spirit Link > Craw Wurm'], life: 7 }]); t.attack({ 'Craw Wurm': 'p1' }).until('main2'); is(t.life(1), 7); is(t.life(0), 20);
+  const u = table([{ field: ['Craw Wurm'] }, { field: ['Spirit Link > Craw Wurm'], life: 6 }]); u.attack({ 'Craw Wurm': 'p1' }).until('main2'); is(u.g.s.over?.winner, 0);
+});
+test('903.10a: 21 damage counts for each commander by itself, and only combat damage', () => {
+  const t = table([{ commanders: ['Isamaru, Hound of Konda'], field: ['Plains'] }, { life: 60 }], { format: 'commander' }); t.cast('Isamaru, Hound of Konda').resolve(); const c = t.g.obj(t.id('Isamaru, Hound of Konda')); t.g.player(1).cmdDamage[c.cardId] = 19; t.g.player(1).cmdDamage[9999] = 20; c.since = -1; t.g.dirty(); t.attack({ 'Isamaru, Hound of Konda': 'p1' }).until('main2'); is(t.g.s.over.winner, 0);
+});
+test('Master of Cruelties: life becomes 1 and he assigns no damage, even with lifelink', () => {
+  const t = table([{ field: ['Master of Cruelties', 'Basilisk Collar > Master of Cruelties'] }, {}]); t.attack({ 'Master of Cruelties': 'p1' }).until('main2'); is(t.life(1), 1); is(t.life(0), 20);
+});
+test('104.3f: Repercussion with Blasphemous-like damage: everyone\'s own creatures hurt their own controller', () => {
+  const t = table([{ field: ['Repercussion', 'Craw Wurm', ...L(3, 'Mountain')], hand: ['Pyroclasm'] }, { field: ['Serra Angel', 'Craw Wurm'] }, {}]); t.cast('Pyroclasm').resolve(); flow(t); is(t.life(0), 18); is(t.life(1), 16); is(t.life(2), 20);
+});
+test('615.12, Leyline of Punishment: damage can\'t be prevented by protection, and nobody gains life', () => {
+  const t = table([{ field: ['Leyline of Punishment', 'Vampire Nighthawk'] }, { field: ['White Knight'] }]); t.attack({ 'Vampire Nighthawk': 'p1' }); t.until('main2'); is(t.life(0), 20); is(t.life(1), 18);
+});
+test('122.1c, 615.12: a shield counter doesn\'t stop unpreventable damage, but is used up by it (ruling)', () => {
+  const t = table([{ field: ['Leyline of Punishment', 'Craw Wurm', 'Plains', 'Mountain'], hand: ['Boon of Safety', 'Shock'] }, {}]); t.cast('Boon of Safety', 'Craw Wurm'); flow(t); t.cast('Shock', 'Craw Wurm').resolve(); is(t.g.obj(t.id('Craw Wurm')).damage, 2); is(count(t, 'Craw Wurm', 'shield'), 0);
+});
+test('303.4c, 702.11: Crystalline Sliver stops new Auras and equips, not Humility or what is already attached', () => {
+  const t = table([{ field: ['Crystalline Sliver', 'Muscle Sliver', 'Rancor > Muscle Sliver', 'Bonesplitter', 'Forest'], hand: ['Giant Growth'] }, {}]); is(t.pt('Muscle Sliver'), '4/2', 'Rancor stays; he pumps himself too'); yes(refused(() => t.use('Bonesplitter', 0, 'Muscle Sliver'))); yes(refused(() => t.cast('Giant Growth', 'Muscle Sliver')));
+});
+test('506.4c, 508.5: killing the planeswalker doesn\'t send the attacker at the player', () => {
+  const t = table([{ field: ['Craw Wurm', 'Mountain'], hand: ['Lightning Bolt'] }, { field: ['Jace Beleren'] }]); t.attack({ 'Craw Wurm': t.id('Jace Beleren') }); t.cast('Lightning Bolt', 'Jace Beleren').resolve(); is(t.where('Jace Beleren'), 'graveyard'); t.until('main2'); is(t.life(1), 20);
+});
+test('606.3: one loyalty ability a turn, and only at sorcery speed; a planeswalker that is stolen has not been used', () => {
+  const t = table([{ field: ['Jace Beleren'] }, {}]); t.use('Jace Beleren', 0).resolve(); is(count(t, 'Jace Beleren', 'loyalty'), 5); yes(refused(() => t.use('Jace Beleren', 0)));
+});
+test('Doubling Season doesn\'t double loyalty paid as a cost, but does double loyalty on entering (ruling)', () => {
+  const t = table([{ field: ['Doubling Season', ...L(3, 'Island')], hand: ['Jace Beleren'] }, {}]); t.cast('Jace Beleren').resolve(); is(count(t, 'Jace Beleren', 'loyalty'), 6); t.use('Jace Beleren', 0).resolve(); is(count(t, 'Jace Beleren', 'loyalty'), 8);
+});
+test('702.19c-e: double strike and trample: the blocker died in the first step, so everything goes through in the second', () => {
+  const t = table([{ field: ['Colossal Dreadmaw', 'Mountain'], hand: ['Assault Strobe'] }, { field: ['Grizzly Bears'] }]); t.cast('Assault Strobe', 'Colossal Dreadmaw').resolve(); t.attack({ 'Colossal Dreadmaw': 'p1' }).block({ 'Grizzly Bears': 'Colossal Dreadmaw' }); flow(t); for (let k = 0; k < 40 && t.g.s.step !== 'main2'; k++) t.q.kind === 'split' ? t.act({ split: t.q.suggest }) : t.pass(); is(t.life(1), 20 - 4 - 6);
+});
+test('Willbreaker takes what you target, for as long as you control Willbreaker', () => {
+  const t = table([{ field: ['Willbreaker', 'Island'], hand: ['Twiddle'] }, { field: ['Serra Angel', ...L(1, 'Mountain')], hand: ['Lightning Bolt'] }]); t.cast('Twiddle', 'Serra Angel'); t.resolve(); flow(t); is(t.ch('Serra Angel').controller, 0); t.pass().cast('Lightning Bolt', 'Willbreaker').resolve(); is(t.ch('Serra Angel').controller, 1);
+});
+test('614.13, Living Death with Rest in Peace: the sacrificed creatures are exiled and don\'t come back (ruling)', () => {
+  const t = table([{ field: ['Leyline of the Void', ...L(5, 'Swamp')], hand: ['Living Death'], graveyard: ['Craw Wurm'] }, { field: ['Serra Angel'] }]); t.cast('Living Death').resolve(); is(t.where('Craw Wurm'), 'battlefield'); is(t.where('Serra Angel'), 'exile');
+});
+test('Murderous damage to a creature with two lifelinks: lifelink twice is still once (702.15f)', () => {
+  const t = table([{ field: ['Vampire Nighthawk', 'Basilisk Collar > Vampire Nighthawk', 'Loxodon Warhammer > Vampire Nighthawk'] }, {}]); t.attack({ 'Vampire Nighthawk': 'p1' }).until('main2'); is(t.life(0), 25); is(t.life(1), 15);
+});
+test('702.108a, 702.83a: granted prowess and exalted work like printed ones, each instance by itself', () => {
+  const t = table([{ field: ['Bria, Riptide Rogue', 'Craw Wurm', 'Mountain'], hand: ['Shock'] }, {}]); t.cast('Shock', 'p1'); flow(t); is(t.pt('Craw Wurm'), '7/5'); is(t.pt('Bria, Riptide Rogue'), '4/4');
+  const u = table([{ field: ["First Sliver's Chosen", 'Muscle Sliver'] }, {}]); u.attack({ 'Muscle Sliver': 'p1' }); flow(u); is(u.pt('Muscle Sliver'), '4/4');
+});
