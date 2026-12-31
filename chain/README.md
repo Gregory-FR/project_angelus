@@ -15,7 +15,7 @@ The camera must stand still.
 ## How good is it?
 
 Five made-up films in 1080p, on all quiet moments together: 477 cards named, 27 missed (all lands inside piles), 9 seen that aren't there.
-All 57 triggers were found and none were made up.
+All 56 triggers were found and none were made up.
 
 `chain/spoil.sh` turns a film into a bad webcam: tilted, blurred, dim, noisy, only 540 dots high. The worst level, on the four-goblins film: 132 cards named, 4 missed,
 all 21 triggers found. Dark lands still get lost there in other films.
