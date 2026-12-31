@@ -20,6 +20,7 @@ export const triggerMethods = {
     if (before) for (const c of before.values()) if (!now.has(c.id)) sources.push({ c, now: false, before: true });
     // abilities that work from elsewhere
     for (const p of this.s.players) for (const id of [...p.graveyard, ...p.hand]) { const o = this.obj(id); if (o?.def.abilities.some(a => a.kind === 'triggered' && (a.zone === o.zone || a.trig?.on?.includes('toGraveyard') && a.trig.self || a.trig?.on?.includes('discard') && a.trig.self))) sources.push({ c: this.ch(id), now: true, before: false, away: o.zone }); }
+    for (const id of this.s.zones.command) { const o = this.obj(id); if (o.emblem) sources.push({ c: this.ch(id), now: true, before: true }); }
     for (const id of this.s.zones.stack) { const o = this.obj(id); if (o.kind === 'card') sources.push({ c: this.ch(id), now: true, away: 'stack' }); }
     for (const e of events) for (const src of sources) {
       const old = LOOK_BACK.has(e.type);
@@ -64,7 +65,7 @@ export const triggerMethods = {
     const it = e.id != null ? { it: [e.id], map: e.newId ? { [e.id]: e.newId } : {} } : {};
     switch (e.type) {
       case 'enters': case 'dies': case 'leaves': case 'exiled': case 'tapped': case 'untapped': case 'faceUp': case 'transforms': case 'explores': {
-        if (t.notDies && e.to === 'graveyard') return null;
+        if (t.notDies && e.to === 'graveyard') return null; if (t.grave && (e.ch.owner === you) !== (t.grave === 'you')) return null;
         if (t.damagedBy) { const by = t.damagedBy === 'self' ? c.id : this.obj(c.id)?.attachedTo; if (!e.damagedBy?.includes(by)) return null; }
         const r = subj(e.id, e.ch || this.ch(e.id)); return r.ok ? { ...it, that: e.ch?.controller, isSelf: r.isSelf } : null;
       }
@@ -76,7 +77,7 @@ export const triggerMethods = {
         return { ...it, that: e.defending, defending: e.defending, attacked: e.to, isSelf: r.isSelf };
       }
       case 'youAttack': return e.player === you && e.ids.filter(i => !t.filter || matches(t.filter, this.ch(i), ctx)).length >= t.n ? { it: e.ids, defending: e.defending } : null;
-      case 'unblocked': { const r = subj(e.id, e.ch); return r.ok ? { ...it, defending: e.defending, that: e.defending } : null; }
+      case 'unblocked': { const r = subj(e.id, e.ch); return r.ok && (!t.player || isPlayer(this.obj(e.id)?.attacking)) ? { ...it, defending: e.defending, that: e.defending } : null; }
       case 'blocks': { if (t.s?.self && e.id === c.id || t.s?.filter && matches(t.s.filter, e.ch, ctx) || subj(e.id, e.ch).ok) { if (t.blocked === 'self' && e.blocked !== c.id) return null; if (!t.each && !e.first && t.blocked !== 'self') return null; return { it: [t.blocked === 'self' ? e.id : e.blocked], defending: you }; } return null; }
       case 'becomesBlocked': { const r = subj(e.id, e.ch); if (!r.ok || !t.each && !e.first) return null; return { it: [t.each ? e.by : t.s.self ? c.id : e.id], defending: e.defending, n: e.count }; }
       case 'damage': {
@@ -111,7 +112,7 @@ export const triggerMethods = {
       case 'cycle': return who(t.who, e.player, you) && (!t.self || e.newId === c.id || e.id === c.id) ? { ...it, that: e.player } : null;
       case 'sacrifice': { if (!who(t.who, e.player, you)) return null; const r = subj(e.id, e.ch); return r.ok ? { ...it, that: e.player } : null; }
       case 'countersPut': { const r = subj(e.id, this.ch(e.id)); if (!r.ok || e.kind !== t.kind || t.byYou && e.player !== you) return null; return { ...it, n: e.amount }; }
-      case 'toGraveyard': { if (t.self) return e.newId === c.id ? { it: [e.id], map: { [e.id]: e.newId } } : null; if (c.zone === 'graveyard') return null; if (t.whose === 'you' && e.ch.owner !== you || t.whose === 'opp' && e.ch.owner === you) return null; if (t.from === 'library' && e.from !== 'library' || t.from === 'notBattlefield' && e.from === 'battlefield') return null; if (e.ch.token || t.filter && !matches({ ...t.filter, card: undefined }, e.ch, ctx)) return null; return { ...it }; }
+      case 'toGraveyard': { if (t.self) return e.newId === c.id && (t.from !== 'library' || e.from === 'library') ? { it: [e.id], map: { [e.id]: e.newId } } : null; if (c.zone === 'graveyard') return null; if (t.whose === 'you' && e.ch.owner !== you || t.whose === 'opp' && e.ch.owner === you) return null; if (t.from === 'library' && e.from !== 'library' || t.from === 'notBattlefield' && e.from === 'battlefield') return null; if (e.ch.token || t.filter && !matches({ ...t.filter, card: undefined }, e.ch, ctx)) return null; return { ...it }; }
       case 'leftGraveyard': return e.ch.owner === you && (!t.filter || matches({ ...t.filter, card: undefined }, e.ch, ctx)) ? { ...it } : null;
       case 'playLand': return who(t.who, e.player, you) ? { ...it, that: e.player } : null;
       case 'tokenMade': return e.player === you && matches(t.filter, this.ch(e.id), ctx) ? { ...it } : null;
@@ -140,7 +141,7 @@ export const triggerMethods = {
 
   stepTriggers(step) {
     const s = this.s, active = s.active, label = `the ${{ upkeep: 'upkeep', draw: 'draw step', end: 'end step', main1: 'main phase', main2: 'second main phase', beginCombat: 'beginning of combat', endCombat: 'end of combat' }[step] || step} began`;
-    for (const c of this.field().values()) for (const a of c.abilities) {
+    for (const c of [...this.field().values(), ...s.zones.command.filter(i => this.obj(i).emblem).map(i => this.ch(i))]) for (const a of c.abilities) {
       const t = a.kind === 'triggered' && a.trig; if (!t || !t.on?.includes('step')) continue;
       if (t.step !== step && !(t.step === 'main' && /^main/.test(step))) continue;
       const w = t.whose === 'attachedController' ? this.ch(this.obj(c.id).attachedTo)?.controller === active : who(t.whose, active, c.controller);
@@ -148,7 +149,8 @@ export const triggerMethods = {
     }
     for (const p of s.players) for (const id of p.graveyard) { const o = this.obj(id); for (const a of o.def.abilities) if (a.kind === 'triggered' && a.zone === 'graveyard' && a.trig?.step === step && who(a.trig.whose, active, p.i)) this.addTrigger(a, this.ch(id), { that: active, it: [], cause: label }, null); }
     if (step === 'end' && s.monarch === active) s.pend.push({ controller: active, source: null, name: 'The monarch', ability: { text: 'At the beginning of your end step, draw a card.', effect: { targets: [], steps: [{ do: 'draw', who: { ref: 'you' }, amount: 1 }] } }, ctx: { you: active, it: [] }, cause: label });
-    for (const d of [...s.delayed]) if (d.at === step && (!d.your || d.controller === active) && d.made !== `${s.turn}/${step}`) { s.delayed.splice(s.delayed.indexOf(d), 1); s.pend.push({ ...d, at: undefined, cause: label }); }
+    if (step === 'upkeep') for (const id of s.zones.exile) { const o = this.obj(id); if (o.suspended && o.owner === active && o.counters.time > 0) s.pend.push({ controller: active, source: id, name: o.def.name, ch: this.ch(id), ability: { text: 'At the beginning of your upkeep, remove a time counter. When the last is removed, cast it without paying its mana cost.', effect: { targets: [], steps: [{ do: 'special', fn: 'suspendTick' }] } }, ctx: { you: active, self: id, it: [], map: {} }, cause: label }); }
+    for (const d of [...s.delayed]) if ((d.at === step || d.at === 'main' && /^main/.test(step)) && (!d.your || d.controller === active) && d.made !== `${s.turn}/${step}`) { s.delayed.splice(s.delayed.indexOf(d), 1); s.pend.push({ ...d, at: undefined, cause: label }); }
   },
   checkStateTriggers() { // 603.8: once, and again only after it has left the stack
     const s = this.s;
@@ -167,7 +169,7 @@ export const triggerMethods = {
       if (mine.length > 1) {
         const same = mine.every(t => t.ability.text === mine[0].ability.text && t.name === mine[0].name && !t.ability.effect?.targets.length && (String(t.ctx.it) === String(mine[0].ctx.it) || !/\b(it|its|that|them|they|their|those)\b/i.test(t.ability.text.slice(t.ability.text.indexOf(',') + 1)))); // the same thing several times: the order can't matter
         if (!same) {
-          const pick = yield* this.choose(p, 'orderTriggers', `${mine.length} abilities triggered. Choose the order: the first you pick resolves first.`, mine.map((t, i) => ({ key: 't' + i, id: t.source, label: t.name, text: t.ability.text, cause: t.cause, extra: t.extra })), { min: mine.length, max: mine.length, ordered: true, batch: this.triggerBatch });
+          const pick = yield* this.choose(p, 'orderTriggers', `${mine.length} abilities triggered. Choose the order: the first you pick resolves first.`, mine.map((t, i) => ({ key: 't' + i, id: t.source, label: t.name, text: t.ability.text.replaceAll('~', t.name), cause: t.cause, extra: t.extra })), { min: mine.length, max: mine.length, ordered: true, batch: this.triggerBatch });
           mine = pick.map(k => mine[+k.slice(1)]).reverse(); // the last one put on resolves first
         }
       }
@@ -186,7 +188,7 @@ export const triggerMethods = {
       if (!ts) { this.offStack(id); this.log(`${t.name}'s ability has no legal target, so it's removed.`, { rule: '603.3d' }); return; }
       o.targets = ts.targets; o.division = ts.division; o.ctx.x = o.ctx.x ?? ts.x;
     }
-    this.log(`${t.name} triggers: ${a.text}`, { player: t.controller, cause: t.cause, trigger: true });
+    this.log(`${t.name} triggers: ${a.text.replaceAll('~', t.name)}`, { player: t.controller, cause: t.cause, trigger: true });
     this.dirty(); this.targetedEvents(o);
   },
   offStack(id) { const l = this.s.zones.stack, i = l.indexOf(id); if (i >= 0) l.splice(i, 1); delete this.s.objs[id]; this.dirty(); },

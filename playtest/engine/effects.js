@@ -11,6 +11,7 @@ export const effectMethods = {
   /** moves: [{id, to, controller?, tapped?, counters?, where?, cause?, by?}] all at the same time. Returns {old id: new id}. */
   *moveAll(moves, ctx) {
     const s = this.s, map = {}; let list = moves.filter(m => this.obj(m.id)).map(m => ({ ...m, from: this.obj(m.id).zone }));
+    list = list.filter(m => { const o = this.obj(m.id); if (!o.isCopy || o.zone !== 'stack' || m.to === 'battlefield') return true; this.offStack(m.id); return false; }); // a copy of a spell exists only on the stack (707.10a)
     if (!list.length) return map;
     const before = this.field();
     // replacement effects on where it goes
@@ -23,11 +24,12 @@ export const effectMethods = {
           if (a.r === 'dies' && m.from === 'battlefield' && c.types.includes('creature') && (a.s.self ? id === m.id : a.s.filter && matches(a.s.filter, c, { you: v.controller, self: id }))) opts.push({ key: 'r' + id, a, label: v.name });
         }
         for (const a of (c.abilities || [])) if (a.kind === 'replacement' && a.r === 'toGraveyard' && a.self) opts.push({ key: 'self', a, label: c.name });
-        if (o.exileOnLeave || o.flashback && m.from === 'stack') opts.push({ key: 'x', a: { exile: true }, label: 'Exile it instead' });
+        for (const [r, x] of this.ruleAbilities('exileMyGrave')) if (r.controller === o.owner && !o.token) opts.push({ key: 'y', a: { exile: true }, label: x.name });
+        if (o.exileOnLeave || (o.flashback || o.exileInstead) && m.from === 'stack') opts.push({ key: 'x', a: { exile: true }, label: 'Exile it instead' });
         if (opts.length) {
-          const k = opts.length > 1 ? (yield* this.choose(c.controller ?? c.owner, 'replacement', `Which effect applies to ${c.name}?`, opts.map((x, i) => ({ key: 'o' + i, label: x.label, text: x.a.text }))))[0] : 'o0', r = opts[+k.slice(1)].a;
+          const k = new Set(opts.map(x => x.a.exile ? 'exile' : 'shuffle')).size > 1 ? (yield* this.choose(c.controller ?? c.owner, 'replacement', `Which effect applies to ${c.name}?`, opts.map((x, i) => ({ key: 'o' + i, label: x.label, text: x.a.text }))))[0] : 'o0', r = opts[+k.slice(1)].a;
           if (r.exile) m.to = 'exile'; else if (r.shuffle) { m.to = 'library'; m.where = 'shuffle'; }
-          this.log(`${c.name} ${r.exile ? 'is exiled' : 'is shuffled into its library'} instead.`, { rule: '614.6' });
+          this.log(`${c.name} ${r.exile ? 'is exiled' : 'is shuffled into its library'} instead.`, { rule: '614.6' }); m.silent = true;
         }
       }
       if (o.exileOnLeave && m.from === 'battlefield' && m.to !== 'exile') m.to = 'exile';
@@ -43,12 +45,12 @@ export const effectMethods = {
     for (const m of list) {
       const o = this.obj(m.id), was = m.from === 'battlefield' ? before.get(m.id) || this.ch(m.id) : this.ch(m.id), plan = entering.find(e => e[0] === m)?.[1];
       if (o.kind === 'ability') { this.offStack(m.id); continue; }
-      const extra = m.to === 'battlefield' ? { controller: m.controller ?? o.controller ?? o.owner, x: o.x, kicked: o.kicked, wasCast: o.wasCast && m.from === 'stack', castFrom: o.castFrom, faceDown: m.faceDown, ...plan.fields } : m.to === 'exile' && m.faceDown ? { faceDown: true } : {};
+      const extra = m.to === 'battlefield' ? { controller: m.controller ?? o.controller ?? o.owner, x: o.x, kicked: o.kicked, wasCast: o.wasCast && m.from === 'stack', castFrom: o.castFrom, faceDown: m.faceDown, evoked: o.evoked && m.from === 'stack', dashed: o.dashed && m.from === 'stack', suspendHaste: o.suspendHaste && m.from === 'stack', extraSubs: plan.subs, ...plan.fields } : m.to === 'exile' && m.faceDown ? { faceDown: true } : {};
       const nid = this.relocate(m.id, m.to, { where: m.where === 'top' ? 'top' : 'bottom', ...extra });
       if (nid == null) continue;
       map[m.id] = nid; if (ctx?.map) ctx.map[m.id] = nid;
       if (m.where === 'shuffle') m.shuffle = true;
-      if (m.to === 'battlefield') { const n = this.obj(nid); if (plan.tapped) n.tapped = true; if (plan.def) { n.def = plan.def; n.copied = true; } n.entersCounters = plan.counters; n.attachedTo = m.attachTo ?? null; if (m.attacking != null) n.attacking = m.attacking; n.exileOnLeave = m.exileOnLeave; }
+      if (m.to === 'battlefield') { const n = this.obj(nid); if (plan.tapped) n.tapped = true; if (plan.def) { n.def = plan.def; n.copied = true; } n.entersCounters = plan.counters; n.attachedTo = m.attachTo ?? null; if (plan.turnDown) for (const c of before.values()) if (c.id !== nid && c.types.includes('creature') && !c.token && this.obj(c.id)?.zone === 'battlefield' && !(this.obj(c.id).defs?.length > 1)) this.obj(c.id).faceDown = true; if (m.attacking != null) n.attacking = m.attacking; n.exileOnLeave = m.exileOnLeave; }
       m.newId = nid; m.was = was;
     }
     this.dirty();
@@ -62,7 +64,7 @@ export const effectMethods = {
       }
       if (m.to === 'graveyard') events.push({ type: 'toGraveyard', ...base });
       if (m.from === 'graveyard') events.push({ type: 'leftGraveyard', ...base });
-      if (m.to === 'battlefield') { events.push({ type: 'enters', id: m.newId, ch: now, from: m.from }); for (const [k, v] of Object.entries(this.obj(m.newId).counters)) if (v > 0) events.push({ type: 'countersPut', id: m.newId, kind: k, amount: v, player: now.controller, ch: now }); }
+      if (m.to === 'battlefield') { events.push({ type: 'enters', id: m.newId, ch: now, from: m.from }); for (const [k, v] of Object.entries(this.obj(m.newId).counters)) if (v > 0) events.push({ type: 'countersPut', id: m.newId, kind: k, amount: v, player: now.controller, ch: now }); for (let k = 1; k <= (this.obj(m.newId).counters.lore || 0); k++) events.push({ type: 'chapter', id: m.newId, chapter: k, ch: now }); }
       if (m.cause === 'sacrifice') events.push({ type: 'sacrifice', ...base, player: m.was.controller });
       if (m.cause === 'discard') events.push({ type: 'discard', ...base, player: m.was.owner });
       if (m.from !== 'library' || m.to !== 'hand') this.logMove(m);
@@ -75,7 +77,7 @@ export const effectMethods = {
   logMove(m) {
     const n = m.was?.name || 'A card', token = m.was?.token;
     if (m.silent) return;
-    if (m.to === 'battlefield') this.log(`${this.name(m.newId)} enters the battlefield${this.obj(m.newId)?.tapped ? ' tapped' : ''}.`, { id: m.newId });
+    if (m.to === 'battlefield') this.log(`${this.obj(m.newId)?.kind !== "token" && this.obj(m.newId)?.def?.name !== this.name(m.newId) && !this.obj(m.newId)?.faceDown && this.obj(m.newId)?.def ? `${this.obj(m.newId).def.name} enters the battlefield as ${this.name(m.newId)}` : `${this.name(m.newId)} enters the battlefield`}${this.obj(m.newId)?.tapped ? ' tapped' : ''}.`, { id: m.newId });
     else if (m.from === 'battlefield' && m.to === 'graveyard') this.log(m.was.types.includes('creature') ? `${n} dies.` : `${n} goes to the graveyard.`);
     else if (m.to === 'graveyard' && m.from !== 'stack') this.log(`${n} goes to the graveyard.`);
     else if (m.to === 'exile') this.log(`${n} is exiled.`);
@@ -99,23 +101,27 @@ export const effectMethods = {
     const ctx = { you, self: m.id, x: o.x, src: c, kicked: o.kicked, it: [] };
     const cp = c.abilities.find(a => a.kind === 'replacement' && a.copy);
     if (cp) {
-      const list = [...before.values()].filter(v => matches(cp.copy, v, { you, self: m.id })).map(v => this.opt(v.id));
-      if (list.length) { const r = yield* this.choose(you, 'copy', `${def.name}: enter as a copy of which one?`, list, { min: 0, max: 1 }); if (r.length) { const d = this.obj(r[0]).def; def = plan.def = cp.except?.addTypes ? { ...d, types: [...new Set([...d.types, ...cp.except.addTypes])] } : d; c = look(); } }
+      const list = cp.grave ? this.s.players.flatMap(p => p.graveyard).filter(i => i !== m.id && matches({ ...cp.copy, card: undefined }, this.ch(i), { you })).map(i => this.opt(i)) : [...before.values()].filter(v => matches(cp.copy, v, { you, self: m.id })).map(v => this.opt(v.id));
+      if (list.length) { const r = yield* this.choose(you, 'copy', `${def.name}: enter as a copy of which one?`, list, { min: 0, max: 1 }); if (r.length) { const d = this.copyDef(r[0]); def = plan.def = cp.except?.sakashima ? { ...d, name: o.def.name, supertypes: [...new Set([...d.supertypes, 'Legendary'])], abilities: [...d.abilities, ...cp.except.abilities] } : cp.except?.addTypes ? { ...d, types: [...new Set([...d.types, ...cp.except.addTypes])] } : d; c = look(); } }
     }
     for (const a of c.abilities) if (a.kind === 'replacement' && a.r === 'enters' && a.self && !a.copy) {
       if (a.onlyIf && !this.cond(a.onlyIf, ctx)) continue;
       if (a.unless && this.cond(a.unless, { ...ctx, self: null })) continue;
       if (a.payLife) { if (this.player(you).life >= a.payLife && (yield* this.yes(you, `${def.name}: pay ${a.payLife} life so that it enters untapped?`))) { yield* this.loseLife([{ player: you, n: a.payLife }]); continue; } }
       if (a.tapped) plan.tapped = true;
+      if (a.turnDown) plan.turnDown = true;
+      if (a.loseAllLife && this.player(you).life > 0) yield* this.loseLife([{ player: you, n: this.player(you).life }]);
       if (a.counters) add(a.counters.kind, this.num(a.counters.amount, ctx));
       if (a.choose) plan.fields.chosen = yield* this.chooseAs(you, a.choose, def);
     }
+    if (plan.fields.turnDown) { delete plan.fields.turnDown; plan.turnDown = true; }
     for (const [id, v] of before) for (const a of v.abilities) if (a.kind === 'replacement' && a.r === 'enters' && a.filter && matches(a.filter, c, { you: v.controller, self: id })) {
+      if (a.addSub) (plan.subs ||= []).push(a.addSub);
       if (a.tapped) plan.tapped = true;
       if (a.counters) add(a.counters.kind, this.num(a.counters.amount, { you: v.controller, self: id }));
     }
     if (c.subtypes.includes('Aura') && m.attachTo == null) { // put there without being cast: it doesn't target (303.4f)
-      const en = c.abilities.find(a => a.kind === 'enchant'), list = en?.player ? this.order().map(pk) : [...before.values()].filter(v => (!en?.filter || matches(en.filter, v, { you, self: m.id })) && !this.protectedFrom(v, c)).map(v => v.id);
+      const en = c.abilities.find(a => a.kind === 'enchant'), list = en?.grave ? this.s.players.flatMap(p => p.graveyard).filter(i => i !== m.id && this.ch(i).types.includes('creature')) : en?.player ? this.order().map(pk) : [...before.values()].filter(v => (!en?.filter || matches(en.filter, v, { you, self: m.id })) && !this.protectedFrom(v, c)).map(v => v.id);
       if (!list.length) { if (!o.token) { this.log(`${c.name} has nothing to enchant, so it stays where it is.`, { rule: '303.4g' }); return null; } } else m.attachTo = (yield* this.choose(you, 'enchant', `${c.name}: attach to which one?`, list.map(k => this.opt(k))))[0];
     }
     if (def?.loyalty !== undefined && c.types.includes('planeswalker')) add('loyalty', def.loyalty);
@@ -134,15 +140,16 @@ export const effectMethods = {
   },
 
   // ---------- counters ----------
-  *howManyCounters({ ch, kind, n, entering, cost }, field = this.field()) {
+  *howManyCounters({ ch, kind, n, entering, cost, by }, field = this.field()) {
+    if (n > 0 && ch.rules?.some(r => r.rule === 'no counters' && (r.by === '*' || r.by === kind))) { this.log(`${ch.name} can't have ${kind} counters put on it.`, { rule: '614.17' }); return 0; }
     const opts = [];
-    if (!cost) for (const [id, v] of field) v.abilities.forEach((a, i) => { if (a.kind === 'replacement' && a.r === 'counters' && (a.counter === '*' || a.counter === kind) && (a.s.self ? id === ch.id : matches(a.s.filter, ch, { you: v.controller, self: id }))) opts.push({ key: `${id}/${i}`, id, label: v.name, text: a.text, a }); });
+    if (!cost) for (const [id, v] of field) v.abilities.forEach((a, i) => { if (a.kind === 'replacement' && a.r === 'counters' && a.s && (a.counter === '*' || a.counter === kind) && (!a.by || (a.by === 'you') === ((by ?? ch.controller) === v.controller)) && (a.s.self ? id === ch.id : matches(a.s.filter, ch, { you: v.controller, self: id }))) opts.push({ key: `${id}/${i}`, id, label: v.name, text: a.text, a }); });
     if (!opts.length || n <= 0) return n;
     let left = opts;
     while (left.length) { // the controller of the affected object chooses, one at a time (616.1)
       const differ = new Set(left.map(o => `${o.a.times}/${o.a.plus}`)).size > 1;
       const k = differ ? (yield* this.choose(ch.controller, 'replacement', `${n} ${kind} counter${n > 1 ? 's' : ''} on ${ch.name}: apply which effect first?`, left))[0] : left[0].key;
-      const a = left.find(o => o.key === k).a; n = n * a.times + a.plus; left = left.filter(o => o.key !== k);
+      const a = left.find(o => o.key === k).a; n = Math.floor(n * a.times + a.plus); left = left.filter(o => o.key !== k);
     }
     return n;
   },
@@ -150,9 +157,9 @@ export const effectMethods = {
   *addCounters(list, { by, cost } = {}) {
     const ev = [];
     for (const { to, kind, n } of list) {
-      if (isPlayer(to)) { if (kind === 'poison') this.player(num(to)).poison += n; continue; }
+      if (isPlayer(to)) { this.playerCounters(num(to), kind, n, by); continue; }
       const c = this.field().get(to); if (!c || n <= 0) continue;
-      const m = yield* this.howManyCounters({ ch: c, kind, n, cost }); const o = this.obj(to);
+      const m = yield* this.howManyCounters({ ch: c, kind, n, cost, by }); if (m <= 0) continue; const o = this.obj(to);
       const was = o.counters[kind] || 0; o.counters[kind] = was + m;
       this.log(`${c.name} gets ${m} ${kind} counter${m > 1 ? 's' : ''}.`, { id: to });
       ev.push({ type: 'countersPut', id: to, kind, amount: m, player: by ?? c.controller, ch: c });
@@ -161,25 +168,49 @@ export const effectMethods = {
     this.dirty(); this.fire(ev);
   },
 
+  playerCounters(i, kind, n, by = i) {
+    const more = []; for (const v of this.field().values()) for (const a of v.abilities) if (a.kind === 'replacement' && a.r === 'counters' && a.player && (a.by ? (a.by === 'you') === (by === v.controller) : v.controller === i)) more.push(a);
+    more.sort((a, b) => (kind === 'poison' ? 1 : -1) * (a.plus - b.plus)); for (const a of more) n = Math.floor(n * a.times + a.plus); if (n <= 0) return; // the order that's best for that player
+    for (const [c, r] of this.ruleAbilities('noPlayerCounters')) if ((r.who === 'any' || (r.who === 'you') === (c.controller === i)) && (!r.kind || r.kind === kind)) { this.log(`${this.player(i).name} can't get ${kind} counters.`); return; }
+    this.player(i)[kind] += n; this.log(`${this.player(i).name} gets ${n} ${kind} counter${n > 1 ? 's' : ''} (${this.player(i)[kind]}).`); this.dirty();
+  },
   // ---------- life, cards ----------
   *gainLife(i, n) {
-    if (n <= 0 || this.playerRule('noLifeGain', i)) return;
+    if (n <= 0 || this.playerRule('noLifeGain', i) || this.playerRule('lifeLocked', i)) return;
     const opts = []; for (const [id, v] of this.field()) v.abilities.forEach((a, k) => { if (a.kind === 'replacement' && a.r === 'gainLife' && v.controller === i) opts.push({ key: `${id}/${k}`, id, label: v.name, text: a.text, a }); });
-    let left = opts; while (left.length) { const differ = new Set(left.map(o => `${o.a.times}/${o.a.plus}`)).size > 1; const k = differ ? (yield* this.choose(i, 'replacement', `You would gain ${n} life: apply which effect first?`, left))[0] : left[0].key; const a = left.find(o => o.key === k).a; n = n * a.times + a.plus; left = left.filter(o => o.key !== k); }
+    let left = opts; while (left.length) { const differ = new Set(left.map(o => `${o.a.times}/${o.a.plus}`)).size > 1; const k = differ ? (yield* this.choose(i, 'replacement', `You would gain ${n} life: apply which effect first?`, left))[0] : left[0].key; const a = left.find(o => o.key === k).a; if (a.draw) { n = -n; break; } n = n * a.times + a.plus; left = left.filter(o => o.key !== k); }
+    if (n < 0) { this.log(`${this.player(i).name} draws instead of gaining life.`); return yield* this.draw(i, -n); }
     this.player(i).life += n; this.dirty(); this.log(`${this.player(i).name} gains ${n} life (${this.player(i).life}).`, { life: i }); this.fire([{ type: 'gainLife', player: i, amount: n }]);
   },
-  *loseLife(list) { const ev = []; for (const { player, n } of list) if (n > 0) { this.player(player).life -= n; this.log(`${this.player(player).name} loses ${n} life (${this.player(player).life}).`, { life: player }); ev.push({ type: 'loseLife', player, amount: n }); } this.dirty(); this.fire(ev); },
+  *loseLife(list) { const ev = []; for (const { player, n } of list) if (n > 0 && !this.playerRule('lifeLocked', player)) { this.player(player).life -= n; this.log(`${this.player(player).name} loses ${n} life (${this.player(player).life}).`, { life: player }); ev.push({ type: 'loseLife', player, amount: n }); } this.dirty(); this.fire(ev); },
   *draw(i, n) { // one at a time (121.2)
-    for (let k = 0; k < n; k++) {
-      const p = this.player(i); if (p.lost) return;
-      let twice = null, win = null;
-      for (const v of this.field().values()) for (const a of v.abilities) if (a.kind === 'replacement' && a.r === 'draw' && v.controller === i) { if (a.emptyWin && !p.library.length) win = v; else if (a.times && !this._doubling) twice = [...(twice || []), v]; }
-      if (win) { this.log(`${win.name}: ${p.name} wins instead of drawing.`); this.s.over = { winner: i, text: `${p.name} wins the game.` }; return; }
-      if (twice) { this._doubling = true; const m = 2 ** twice.length; try { yield* this.draw(i, m); } finally { this._doubling = false; } continue; }
-      if (!p.library.length) { p.drewEmpty = true; this.log(`${p.name} tries to draw from an empty library.`, { rule: '704.5b' }); continue; }
-      const id = this.relocate(p.library[0], 'hand'); this.log(`${p.name} draws a card.`, { secret: i, secretText: `${p.name} draws ${this.obj(id).def.name}.` });
-      this.fire([{ type: 'draw', player: i, id }]);
+    if (n >= 2) for (const c of this.field().values()) if (c.controller !== i && c.abilities.some(a => a.kind === 'replacement' && a.r === 'drawMany')) { this.log(`${c.name}: ${this.player(c.controller).name} and ${this.player(i).name} each draw one card instead.`); for (const p of this.order()) if (p === i || p === c.controller) yield* this.draw(p, 1); return; }
+    for (let k = 0; k < n; k++) { if (this.player(i).lost || this.s.over) return; yield* this.drawOne(i, new Set()); }
+  },
+  *drawOne(i, used) {
+    const p = this.player(i), s = this.s, opts = [], first = s.step === 'draw' && s.active === i && !this.didThis(i, 'drewInStep');
+    if (this.playerRule('drawLimit', i) && this.didThis(i, 'drew') >= 1) { this.log(`${p.name} can't draw another card this turn.`); return; }
+    for (const [id, v] of this.field()) v.abilities.forEach((a, k) => {
+      if (a.kind !== 'replacement' || a.r !== 'draw' || used.has(`${id}/${k}`)) return;
+      if (a.who === 'you' && v.controller !== i || a.who === 'opp' && v.controller === i || a.notFirst && first || a.emptyWin && p.library.length) return;
+      opts.push({ key: `${id}/${k}`, id, label: v.name, text: a.text, a, by: v.controller });
+    });
+    if (!used.has('dredge')) for (const id of p.graveyard) { const d = this.ch(id).abilities.find(a => a.kind === 'dredge'); if (d && p.library.length >= d.n) opts.push({ key: `d${id}`, id, label: `Dredge ${this.name(id)}: mill ${d.n}, return it to your hand`, dredge: d.n }); }
+    if (opts.length) {
+      const free = opts.every(o => o.dredge); let o = opts[0];
+      if (free || opts.length > 1) { const r = yield* this.choose(i, 'draw', `${p.name} would draw a card`, [...(free ? [{ key: 'draw', label: 'Just draw' }] : []), ...opts], { always: true }); o = opts.find(x => x.key === r[0]); }
+      if (o) {
+        used.add(o.dredge ? 'dredge' : o.key);
+        if (o.dredge) { yield* this.mill(i, o.dredge); if (this.obj(o.id)?.zone === 'graveyard') yield* this.moveAll([{ id: o.id, to: 'hand' }]); this.log(`${p.name} dredges ${this.name(s.moved[o.id])}.`, { rule: '702.52a' }); return; }
+        if (o.a.emptyWin) { this.log(`${o.label}: ${p.name} wins instead of drawing.`); this.win(i); return; }
+        if (o.a.steal) { this.log(`${o.label}: ${this.player(o.by).name} draws instead of ${p.name}.`); return yield* this.drawOne(o.by, used); }
+        if (o.a.chains) { this.log(`${o.label}: ${p.name} discards instead of drawing.`); if (!p.hand.length) { yield* this.mill(i, 1); return; } const r = yield* this.choose(i, 'discard', 'Discard a card', p.hand.map(k => this.opt(k)), { always: true }); yield* this.discard(i, r); return yield* this.drawOne(i, used); }
+        for (let k = 0; k < o.a.times; k++) yield* this.drawOne(i, new Set(used)); return;
+      }
     }
+    if (!p.library.length) { p.drewEmpty = true; this.log(`${p.name} tries to draw from an empty library.`, { rule: '704.5b' }); return; }
+    const id = this.relocate(p.library[0], 'hand'); this.obj(id).drawnTurn = s.turn; this.log(`${p.name} draws a card.`, { secret: i, secretText: `${p.name} draws ${this.obj(id).def.name}.` });
+    this.fire([{ type: 'draw', player: i, id }]);
   },
   *discard(i, ids) { if (ids?.length) { this.log(`${this.player(i).name} discards ${ids.map(k => this.name(k)).join(', ')}.`); return yield* this.moveAll(ids.map(id => ({ id, to: 'graveyard', cause: 'discard', silent: true }))); } return {}; },
   *mill(i, n) { const ids = this.player(i).library.slice(0, n); if (ids.length) this.log(`${this.player(i).name} mills ${ids.map(k => this.name(k)).join(', ')}.`); return yield* this.moveAll(ids.map(id => ({ id, to: 'graveyard', silent: true }))); },
@@ -197,6 +228,8 @@ export const effectMethods = {
       const src = h.source;
       if (!noPrevent) {
         if (h.combat && this.s.fog) continue;
+        if (h.combat && (src.rules?.some(r => r.rule === 'no combat damage') || t?.rules.some(r => r.rule === 'no combat damage'))) { this.log(`Combat damage from ${src.name} to ${this.name(h.to)} is prevented.`); continue; }
+        if (isPlayer(h.to) && this.playerRule('playerProtected', num(h.to))) { this.log(`${this.name(h.to)} has protection from everything: the damage is prevented.`); continue; }
         if (t && this.protectedFrom(t, src)) { this.log(`${t.name} has protection: the damage is prevented.`, { rule: '702.16e' }); continue; }
       }
       const opts = [];
@@ -207,8 +240,8 @@ export const effectMethods = {
       const kw = src.keywords || new Set();
       if (isPlayer(h.to)) {
         const i = num(h.to), p = this.player(i);
-        if (kw.has('infect')) poison.push([i, n]); else { p.life -= n; life.push({ type: 'loseLife', player: i, amount: n }); }
-        if (h.combat) { for (const k of kw) { const m = k.match(/^toxic (\d+)$/); if (m) poison.push([i, +m[1]]); } const o = this.obj(src.id); if (o?.commander) p.cmdDamage[o.cardId] = (p.cmdDamage[o.cardId] || 0) + n; if (this.s.monarch === i && src.types?.includes('creature')) this.crown = src.controller; }
+        if (kw.has('infect') || p.life <= 0 && this.playerRule('infectAtZero', i)) poison.push([i, n, src.controller]); else { const lost = this.playerRule('lifeLocked', i) ? 0 : this.playerRule('floor1', i) && p.life - n < 1 ? Math.max(0, p.life - 1) : n; p.life -= lost; if (lost) life.push({ type: 'loseLife', player: i, amount: lost }); }
+        if (h.combat) { for (const k of kw) { const m = k.match(/^toxic (\d+)$/); if (m) poison.push([i, +m[1], src.controller]); } const o = this.obj(src.id); if (o?.commander) p.cmdDamage[o.cardId] = (p.cmdDamage[o.cardId] || 0) + n; if (this.s.monarch === i && src.types?.includes('creature')) this.crown = src.controller; }
         ev.push({ type: 'damagedPlayer', player: i, amount: n, combat: !!h.combat, source: src.id, ch: src });
         this.log(`${src.name} deals ${n} damage to ${p.name} (${p.life}).`, { life: i, from: src.id });
       } else {
@@ -223,7 +256,7 @@ export const effectMethods = {
       ev.push({ type: 'damage', source: src.id, ch: src, to: h.to, amount: n, combat: !!h.combat });
       if (kw.has('lifelink')) gain.set(src.controller + '/' + src.id, [src.controller, (gain.get(src.controller + '/' + src.id)?.[1] || 0) + n]);
     }
-    for (const [i, n] of poison) { this.player(i).poison += n; this.log(`${this.player(i).name} gets ${n} poison counter${n > 1 ? 's' : ''} (${this.player(i).poison}).`); }
+    for (const [i, n, by] of poison) this.playerCounters(i, 'poison', n, by);
     this.dirty(); if (counters.length) yield* this.addCounters(counters);
     this.fire([...ev, ...life]);
     for (const [i, n] of gain.values()) yield* this.gainLife(i, n);
@@ -289,7 +322,8 @@ export const effectMethods = {
     // 608.2b: targets are checked again
     if (o.targets?.length && o.targets.flat().length) {
       const legal = this.stillLegal(o, effect, ctx);
-      if (!legal.flat().length) { this.log(`${c.name} doesn't resolve: its target${o.targets.flat().length > 1 ? 's are' : ' is'} no longer legal.`, { rule: '608.2b' }); if (o.kind === 'ability') this.offStack(id); else yield* this.moveAll([{ id, to: 'graveyard' }]); return; }
+      if (!legal.flat().length && o.def?.bestowBase) { o.def = o.def.bestowBase; o.targets = null; this.dirty(); this.log(`${o.def.name}'s target is gone, so it resolves as a creature.`, { rule: '702.103e' }); yield* this.moveAll([{ id, to: 'battlefield', controller: o.controller }]); return; }
+      if (!legal.flat().length) { this.log(`${c.name} doesn't resolve: its target${o.targets.flat().length > 1 ? 's are' : ' is'} no longer legal.`, { rule: '608.2b' }); if (o.kind === 'ability' || o.isCopy) this.offStack(id); else yield* this.moveAll([{ id, to: 'graveyard' }]); return; }
       ctx.targets = legal;
     }
     if (o.kind === 'ability') {
@@ -347,10 +381,11 @@ export const effectMethods = {
       case 'mill': for (const p of players(st.who)) { const m = yield* this.mill(p, n(st.amount)); ctx.it = Object.values(m); } return;
       case 'scry': case 'surveil': return yield* this.lookTop(you, n(st.amount), st.do);
       case 'token': { const def = this.sized(st.token.def, st.x !== undefined ? n(st.x) : ctx.x ?? 0); for (const p of st.who ? players(st.who) : [you]) ctx.it = yield* this.makeTokens(p, def, n(st.amount), { tapped: st.token.tapped, attacking: st.token.attacking ? this.obj(ctx.self)?.attacking ?? this.anyAttack(p) : null }); return; }
-      case 'tokenCopy': { const k = this.objsOf(st.of, ctx)[0], d = this.obj(k)?.def || this.lkiDef(ctx, st.of); if (!d) return; for (const p of players(st.who)) ctx.it = yield* this.makeTokens(p, d, n(st.amount), { tapped: st.tapped, kw: st.kw }); return; }
+      case 'tokenCopy': { const k = this.objsOf(st.of, ctx)[0], d = (this.obj(k)?.zone === 'battlefield' ? this.copyDef(k) : this.obj(k)?.def) || this.lkiDef(ctx, st.of); if (!d) return; for (const p of players(st.who)) ctx.it = yield* this.makeTokens(p, d, n(st.amount), { tapped: st.tapped, kw: st.kw }); return; }
       case 'proliferate': { const o = [...this.s.players.filter(p => !p.lost && (p.poison || p.energy)).map(p => this.opt(pk(p.i))), ...[...this.field().values()].filter(c => Object.values(c.counters).some(v => v > 0)).map(c => this.opt(c.id))]; const r = yield* this.choose(you, 'proliferate', 'Proliferate: choose any number', o, { min: 0, max: o.length }); for (const k of r) if (isPlayer(k)) { const p = this.player(num(k)); if (p.poison) p.poison++; if (p.energy) p.energy++; } yield* this.addCounters(r.filter(k => !isPlayer(k)).flatMap(k => Object.entries(this.obj(k).counters).filter(e => e[1] > 0).map(e => ({ to: k, kind: e[0], n: 1 }))), { by: you }); this.fire([{ type: 'proliferate', player: you }]); return; }
       case 'destroy': return void (Object.assign(ctx.map, yield* this.destroy(field())));
-      case 'exile': yield* this.moveAll(objs().map(id => ({ id, to: 'exile' })), ctx); return;
+      case 'exile': { const m = yield* this.moveAll(objs().map(id => ({ id, to: 'exile' })), ctx); if (ctx.self != null) { const k = Object.values(m).filter(i => this.obj(i)?.zone === 'exile'); if (k.length) (s.linked[ctx.self] ||= []).push(...k); } return; } // "the exiled card" later means these (607.2a)
+      case 'special': return yield* this.special(st, ctx);
       case 'exileUntil': { // 610.3: if the source is already gone, nothing happens
         if (this.obj(ctx.self)?.zone !== 'battlefield') return; const m = yield* this.moveAll(field().map(id => ({ id, to: 'exile' })), ctx); if (Object.keys(m).length) s.until.push({ source: ctx.self, cards: Object.values(m) }); return;
       }
@@ -398,14 +433,14 @@ export const effectMethods = {
       case 'cascade': return yield* this.cascade(you, ctx);
       case 'mark': { const o = this.obj(ctx.self); if (o) (o.marks ||= {})[st.mark] = true; return; }
       case 'lose': for (const p of players(st.who)) this.lose(p, 'an effect says so'); return;
-      case 'win': s.over = { winner: you, text: `${this.player(you).name} wins the game.` }; return;
+      case 'win': this.win(you); return;
       case 'extraTurn': s.extraTurns.push(you); this.log(`${this.player(you).name} will take an extra turn.`); return;
       case 'extraLand': this.player(you).extraLands++; return;
       case 'extraCombat': if (st.needMain && !/^main/.test(s.step)) return; s.extraPhases.push(st.main ? ['combat', 'main2'] : ['combat']); return;
       case 'explore': for (const id of field()) yield* this.explore(id); return;
       case 'monarch': this.becomeMonarch(you); return;
-      case 'poison': for (const p of players(st.who)) this.player(p).poison += n(st.amount); this.dirty(); return;
-      case 'energy': this.player(you).energy += st.amount; return;
+      case 'poison': for (const p of players(st.who)) this.playerCounters(p, 'poison', n(st.amount), you); return;
+      case 'energy': this.playerCounters(you, 'energy', st.amount); return;
       case 'emblem': { const def = { name: `${ctx.src?.name || 'Planeswalker'} emblem`, cost: '', colors: [], supertypes: [], types: ['emblem'], subtypes: [], text: st.text }; def.abilities = parseText(cap(st.text), def); this.make({ cardId: s.nextCard++, def, owner: you, controller: you, emblem: true }, 'command'); this.log(`${this.player(you).name} gets an emblem: ${st.text}`); return; }
       case 'delay': s.delayed.push({ at: st.at, your: st.your, made: `${s.turn}/${s.step}`, controller: you, source: ctx.self, name: ctx.src?.name || this.name(ctx.self), ch: ctx.src, ability: { text: `At the beginning of the next ${st.at === 'end' ? 'end step' : 'upkeep'}, ${st.text}`, effect: { targets: [], steps: st.steps } }, ctx: { ...ctx, targets: ctx.targets } }); return;
       case 'if': if (this.cond(st.cond, ctx)) yield* this.steps(st.steps, ctx); return;

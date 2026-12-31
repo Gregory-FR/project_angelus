@@ -16,4 +16,8 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 
 ## Progress
 
-See the end of this file. Update it with each step, because work may resume in a new session.
+- **Rules:** 107 tests. 111 of a list of 128 famously awkward cards run by themselves (Animate Dead with Worldgorger Dragon, Chains of Mephistopheles, Teferi's Protection, Living End, Panglacial Wurm and so on).
+- **All cards:** about 43% need no hand at all. The rest say so and give you a "by hand" step.
+- **Not built yet, and the card says so:** banding, morph and other face-down casting, controlling another player's turn, cards from outside the game.
+- **Random games:** `node tools/fuzz.mjs 60 1 --hard list.txt` plays games full of awkward cards and checks that no card is lost.
+- **Next:** dragging tests in a real browser, a smarter automatic player, then recognising triggers in videos.

@@ -9,6 +9,7 @@ import { castMethods } from './cast.js';
 import { combatMethods } from './combat.js';
 import { manualMethods } from './manual.js';
 import { triggerMethods } from './triggers.js';
+import { specialMethods } from './special.js';
 
 const SHARED = new Set(['def', 'srcDef', 'defs', 'ability', 'effect', 'ch', 'lki', 'src', 'trig', 'token', 'steps', 'mods', 'filter', 'card', 'sacrificed', 'castList']);
 function clone(v, k) {
@@ -33,7 +34,7 @@ export class Game {
     this.s = {
       players: players.map((p, i) => ({ i, name: p.name, life: p.life ?? life, poison: 0, energy: 0, mana: [], library: [], hand: [], graveyard: [], landPlays: 0, extraLands: 0, turnStart: -1, cmdDamage: {}, cmdCasts: {}, lost: false, drewEmpty: false, turnsTaken: 0 })),
       objs: {}, zones: { battlefield: [], exile: [], stack: [], command: [] }, lki: {}, moved: {},
-      fx: [], pend: [], delayed: [], until: [], shields: {}, turn: 0, active: 0, step: null, ts: 1, nextId: 1, nextCard: 1, rng: seed >>> 0 || 1,
+      fx: [], rulesFor: [], linked: {}, pend: [], delayed: [], until: [], shields: {}, turn: 0, active: 0, step: null, ts: 1, nextId: 1, nextCard: 1, rng: seed >>> 0 || 1,
       did: {}, log: [], extraTurns: [], extraPhases: [], combat: null, monarch: null, over: null, fog: false, priority: null, passes: 0, stateTriggered: {}, onceUsed: {}, searching: null,
     };
     this.decks = players;
@@ -130,6 +131,7 @@ export class Game {
     }
     if (q.kind === 'number') return Number.isInteger(a.n) && a.n >= q.min && a.n <= q.max ? null : `Choose a number from ${q.min} to ${q.max}.`;
     if (q.kind === 'split') { const v = Object.values(a.split || {}); if (v.some(n => !Number.isInteger(n) || n < 0) || v.reduce((x, y) => x + y, 0) !== q.total) return `Divide exactly ${q.total}.`; if (Object.keys(a.split).some(k => !q.options.some(o => String(o.key) === k))) return 'That isn\'t one of the choices.'; return q.check?.(a.split) || null; }
+    if (q.kind === 'name') { const n = String(a.name || '').trim(); if (!n) return 'Name a card.'; a.name = q.suggest.find(x => x.toLowerCase() === n.toLowerCase()) || n; return null; }
     if (q.kind === 'attack') return this.checkAttack(q, a.attacks || {});
     if (q.kind === 'block') return this.checkBlock(q, a.blocks || {});
     if (q.kind === 'byHand') return a.done ? null : 'Do it by hand, then say it is done.';
@@ -165,6 +167,10 @@ export class Game {
     if (this.setup) { this.setup(this); this.dirty(); }
     if (this.config.mulligans) yield* this.mulligans();
     this.log(`${s.players[s.active].name} goes first.`);
+    for (const i of this.order()) { // opening hands, once round the table (103.6)
+      const l = s.players[i].hand.filter(id => this.obj(id).def.abilities.some(a => a.q === 'openingHand')); if (!l.length) continue;
+      const r = yield* this.choose(i, 'opening', `${s.players[i].name}: begin the game with these on the battlefield?`, l.map(k => this.opt(k)), { min: 0, max: l.length, always: true }); if (r.length) yield* this.moveAll(r.map(id => ({ id, to: 'battlefield', controller: i })));
+    }
     let start = this.config.startStep || null;
     while (!this.s.over) {
       yield* this.turn(start); start = null;
@@ -223,8 +229,7 @@ export class Game {
     const s = this.s, me = s.active, p = s.players[me];
     s.step = name; this.dirty();
     if (name === 'untap') {
-      for (const id of [...s.zones.battlefield]) { const o = this.obj(id); if (o.phased && o.controller === me) { o.phased = false; } }
-      this.dirty();
+      this.phasingStep(me);
       const list = [];
       for (const c of this.field().values()) if (c.controller === me && c.tapped) {
         const o = this.obj(c.id);
@@ -258,18 +263,22 @@ export class Game {
   }
   expire(until, who) {
     const s = this.s;
-    s.fx = s.fx.filter(f => !(f.until === until && (who === undefined || f.you === who)));
+    s.fx = s.fx.filter(f => !(f.until === until && (who === undefined || f.you === who))); s.rulesFor = s.rulesFor.filter(f => !(f.until === until && (who === undefined || f.you === who)));
     if (until === 'eot') s.objsRules = null;
     this.dirty();
   }
   emptyMana() { for (const p of this.s.players) p.mana = []; }
   untapAll(ids) { const ev = []; for (const id of ids) { const o = this.obj(id); if (o?.tapped) { o.tapped = false; ev.push({ type: 'untapped', id }); } } this.dirty(); this.fire(ev); }
   tapAll(ids) { const ev = []; for (const id of ids) { const o = this.obj(id); if (o && !o.tapped) { o.tapped = true; ev.push({ type: 'tapped', id }); } } this.dirty(); this.fire(ev); }
+  /** Every ability that sets a rule for players: on the battlefield and from emblems. Gives [characteristics, ability]. */
+  *ruleAbilities(q) {
+    for (const c of this.field().values()) for (const a of c.abilities) if (a.kind === 'playerRule' && a.q === q && (!a.cond || this.cond(a.cond, { you: c.controller, self: c.id }))) yield [c, a];
+    for (const id of this.s.zones.command) { const o = this.obj(id); if (o.emblem) for (const a of o.def.abilities) if (a.kind === 'playerRule' && a.q === q) yield [{ id, name: o.def.name, controller: o.controller }, a]; }
+    for (const r of this.s.rulesFor) if (r.q === q) yield [{ id: r.source, name: r.name, controller: r.you }, r];
+  }
   playerRule(q, who) {
     let n = 0;
-    for (const c of this.field().values()) for (const a of c.abilities) if (a.kind === 'playerRule' && a.q === q) {
-      const w = a.who || 'you'; if (w === 'any' || w === 'you' && c.controller === who || w === 'opp' && c.controller !== who) n += a.n || 1;
-    }
+    for (const [c, a] of this.ruleAbilities(q)) { const w = a.who || 'you'; if (w === 'any' || w === 'you' && c.controller === who || w === 'opp' && c.controller !== who) n += a.n || 1; }
     return n;
   }
 
@@ -312,7 +321,8 @@ export class Game {
   *stateActions() {
     const s = this.s, die = [], destroy = [], losers = [], ev = [];
     for (const p of s.players) if (!p.lost) {
-      if (p.life <= 0) losers.push([p.i, 'has 0 or less life']);
+      if (this.playerRule('cantLose', p.i)) continue;
+      if (p.life <= 0 && !this.playerRule('zeroLifeOk', p.i)) losers.push([p.i, 'has 0 or less life']);
       else if (p.poison >= 10) losers.push([p.i, 'has ten or more poison counters']);
       else if (p.drewEmpty) losers.push([p.i, 'drew from an empty library']);
       else for (const [c, n] of Object.entries(p.cmdDamage)) if (n >= 21) { losers.push([p.i, 'took 21 or more damage from one commander']); break; }
@@ -330,7 +340,7 @@ export class Game {
       if (c.types.includes('planeswalker') && !(c.counters.loyalty > 0)) die.push(c.id);
       if (c.types.includes('battle') && !(c.counters.defense > 0)) die.push(c.id);
       const isAura = c.subtypes.includes('Aura');
-      if (isAura && !this.legalAttach(c.id, o.attachedTo)) die.push(c.id);
+      if (isAura && !this.legalAttach(c.id, o.attachedTo)) { if (o.def.bestowBase) { o.def = o.def.bestowBase; o.attachedTo = null; o.ts = s.ts++; changed = true; this.log(`${c.name} stops being an Aura and is a creature again.`, { rule: '702.103f' }); } else die.push(c.id); }
       if (!isAura && o.attachedTo != null) { const t = f.get(o.attachedTo); if (!t || !t.types.includes('creature') || c.types.includes('creature') || this.protectedFrom(t, c)) { o.attachedTo = null; changed = true; } }
       const plus = c.counters['+1/+1'] || 0, minus = c.counters['-1/-1'] || 0;
       if (plus > 0 && minus > 0) { const n = Math.min(plus, minus); o.counters['+1/+1'] -= n; o.counters['-1/-1'] -= n; changed = true; }
@@ -365,7 +375,7 @@ export class Game {
     return false;
   }
   lose(i, why, quiet) {
-    const p = this.player(i); if (p.lost) return; p.lost = true; this.log(`${p.name} loses the game: ${why}.`, { big: true });
+    const p = this.player(i); if (p.lost) return; if (why !== 'concedes' && this.playerRule('cantLose', i)) { this.log(`${p.name} can't lose the game.`, { rule: '104.3f' }); return; } p.lost = true; this.log(`${p.name} loses the game: ${why}.`, { big: true });
     this.fire([{ type: 'playerLost', player: i }]);
     const s = this.s; // 800.4a
     s.fx = s.fx.filter(f => !(f.you === i && f.mods.some(m => m.control !== undefined)));
@@ -377,6 +387,10 @@ export class Game {
     s.pend = s.pend.filter(t => t.controller !== i); s.delayed = s.delayed.filter(t => t.controller !== i);
     if (s.monarch === i) s.monarch = this.alive().includes(s.active) ? s.active : this.next(i);
     if (!quiet) this.checkOver();
+  }
+  win(i) {
+    if (this.playerRule('cantWin', i)) { this.log(`${this.player(i).name} can't win the game.`); return; }
+    this.s.over = { winner: i, text: `${this.player(i).name} wins the game.` };
   }
   checkOver() { const a = this.alive(); if (this.s.over) return; if (this.s.players.length > 1 && a.length === 1) this.s.over = { winner: a[0], text: `${this.player(a[0]).name} wins the game.` }; else if (!a.length) this.s.over = { text: this.s.players.length > 1 ? 'The game is a draw.' : 'The game is over.' }; }
 
@@ -393,7 +407,7 @@ export class Game {
     return false;
   }
   canTarget(k, by, src) { // by: player, src: characteristics of the source
-    if (isPlayer(k)) return !this.player(+k.slice(1)).lost;
+    if (isPlayer(k)) return !this.player(+k.slice(1)).lost && !this.playerRule('playerProtected', +k.slice(1));
     const c = this.ch(k); if (!c) return false; const o = this.obj(k);
     if (o?.zone !== 'battlefield') return true;
     if (c.keywords.has('shroud')) return false;
@@ -405,9 +419,10 @@ export class Game {
     if (to == null) return false;
     const a = this.ch(aura), en = a.abilities.find(x => x.kind === 'enchant') || this.obj(aura).def.abilities.find(x => x.kind === 'enchant');
     if (a.types.includes('creature')) return false;
+    const me = this.obj(aura); if (me.animates != null) { if (me.animates !== to) return false; } else if (en?.grave) return this.obj(to)?.zone === 'graveyard';
     if (isPlayer(to)) return !!en?.player && !this.player(+to.slice(1)).lost;
     const t = this.field().get(to); if (!t) return false;
-    if (en?.filter && !matches(en.filter, t, { you: a.controller, self: aura })) return false;
+    if (en?.filter && me.animates == null && !matches(en.filter, t, { you: a.controller, self: aura })) return false;
     return !this.protectedFrom(t, a);
   }
 
@@ -424,6 +439,11 @@ export class Game {
     if (a.hand) return this.player(a.hand === 'you' ? ctx.you : ctx.that ?? ctx.you).hand.length;
     if (a.countGrave) { const c = { you: ctx.you, self: ctx.self }; return this.s.players.filter(p => a.whose === 'all' || p.i === ctx.you).reduce((n, p) => n + p.graveyard.filter(id => matches(a.countGrave, { ...this.plain(id) }, c)).length, 0); }
     if (a.opponents) return this.opponents(ctx.you).length;
+    if (a.minus !== undefined) return -this.num(a.minus, ctx);
+    if (a.life) return this.player(ctx.you).life;
+    if (a.typesInGraves) { const t = new Set(); for (const p of this.s.players) for (const id of p.graveyard) this.plain(id).types.forEach(x => t.add(x)); return t.size; }
+    if (a.blocking) return this.obj(ctx.self)?.blocking?.length || 0;
+    if (a.sum !== undefined) return a.sum.reduce((n, x) => n + this.num(x, ctx), 0);
     if (a.stat) { const c = a.of.ref === 'self' ? (this.obj(ctx.self)?.zone === 'battlefield' ? this.ch(ctx.self) : ctx.src || this.ch(ctx.self)) : a.of.ref === 'sacrificed' ? ctx.sacrificed : this.ch(ctx.it?.[0]); return c?.[a.stat] ?? 0; }
     if (a.greatest) return Math.max(0, ...[...field.values()].filter(v => matches(a.among, v, this.fctx({ ...ctx, selfPower: 0 }))).map(v => v[a.greatest] ?? 0));
     if (a.devotion) return [...field.values()].filter(v => v.controller === ctx.you).reduce((n, v) => n + symbols(v.cost).filter(y => y.split('/').includes(a.devotion)).length, 0);
@@ -442,7 +462,11 @@ export class Game {
       case 'hadCounter': return (lki?.counters || {})[c.kind] > 0;
       case 'notMark': return !self?.marks?.[c.mark];
       case 'kicked': return !!(ctx.kicked ?? self?.kicked);
-      case 'wasCast': return !!self?.wasCast && (!c.hand || self.castFrom === 'hand');
+      case 'wasCast': return (!!self?.wasCast && (!c.hand || self.castFrom === 'hand')) !== !!c.not;
+      case 'oppLife': return this.opponents(ctx.you).some(i => cmp(this.player(i).life, c.op, c.n));
+      case 'inGraveyard': return self?.zone === 'graveyard';
+      case 'evoked': return !!self?.evoked;
+      case 'echoDue': return !!self && !self.marks?.echo;
       case 'yourTurn': return (this.s.active === ctx.you) !== !!c.not;
       case 'step': return this.s.step === c.step && this.s.active === ctx.you;
       case 'count': { const f = this.fctx({ ...ctx, field: undefined, selfPower: 0 }); let n = 0; for (const v of field.values()) if (matches(c.filter, v, f)) n++; return cmp(n, c.op, c.n); }
@@ -461,5 +485,5 @@ export class Game {
     return false;
   }
 }
-Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods);
+Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, specialMethods);
 export { readCost, payFrom, plan, showCost, tokenDef, parseText, parseFilter, cap, matches };

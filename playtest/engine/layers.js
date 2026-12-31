@@ -11,10 +11,12 @@ const LAND_SUBS = new Set(['Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'G
 /** The starting point: printed (or copied) values, before any effect. */
 export function baseOf(o) {
   const d = o.def, faceDown = o.faceDown;
+  const extra = o.extraSubs || o.suspendHaste;
   const ch = faceDown
     ? { name: '', cost: '', colors: [], supertypes: [], types: ['creature'], subtypes: [], power: 2, toughness: 2, abilities: [] }
     : { name: d.name, cost: d.cost, colors: d.colors, supertypes: d.supertypes, types: d.types, subtypes: d.subtypes, power: d.power, toughness: d.toughness, abilities: d.abilities };
-  return Object.assign(ch, { id: o.id, card: o.cardId, mv: manaValue(ch.cost) + (o.zone === 'stack' && o.x && /X/.test(ch.cost) ? o.x * (ch.cost.match(/\{X\}/g) || []).length : 0), owner: o.owner, controller: o.controller, token: !!o.token, tapped: o.tapped, counters: o.counters, attacking: o.attacking != null, blocking: !!o.blocking?.length, zone: o.zone, loyalty: o.counters?.loyalty });
+  if (extra) { if (o.extraSubs) ch.subtypes = [...new Set([...ch.subtypes, ...o.extraSubs])]; if (o.suspendHaste) ch.abilities = [...ch.abilities, keyword('haste')]; }
+  return Object.assign(ch, { id: o.id, card: o.cardId, mv: manaValue(ch.cost) + (o.zone === 'stack' && o.x && /X/.test(ch.cost) ? o.x * (ch.cost.match(/\{X\}/g) || []).length : 0), owner: o.owner, controller: o.controller, token: !!o.token, tapped: o.tapped, faceDown: !!o.faceDown, counters: o.counters, attacking: o.attacking != null, blocking: !!o.blocking?.length, zone: o.zone, loyalty: o.counters?.loyalty });
 }
 function finish(ch) {
   ch.keywords = new Set();
@@ -27,7 +29,14 @@ function finish(ch) {
 }
 /** Characteristics away from the battlefield: printed values and defining abilities only. */
 export function offField(game, o) {
-  const ch = finish(baseOf(o));
+  const ch = baseOf(o);
+  const work = game.s.fx.filter(f => f.ids.includes(o.id)).flatMap(f => f.mods.filter(m => m.add).map(m => [f.ts, () => { ch.abilities = [...ch.abilities, { ...m.add, granted: true }]; }])); // "gains flashback until end of turn"
+  if (game._cache) for (const v of game._cache.values()) for (const a of v.abilities) if (a.kind === 'static' && a.zones && (a.zones === 'all' || a.zones === o.zone)) for (const m of a.mods) {
+    const chosen = game.obj(v.id)?.chosen;
+    work.push([game.obj(v.id)?.ts ?? 0, () => { if (m.loseAll) ch.abilities = []; if (m.colors) ch.colors = m.colors; if (m.addChosenColor && chosen?.color) ch.colors = [...new Set([...ch.colors, chosen.color])]; }]);
+  }
+  if (work.length) work.sort((a, b) => a[0] - b[0]).forEach(w => w[1]()); // oldest first (613.7)
+  finish(ch);
   for (const a of ch.abilities) if (a.kind === 'static' && a.cda && !a.unknown) for (const m of a.mods) {
     const ctx = { you: o.controller ?? o.owner, self: o.id };
     if (m.p !== undefined) ch.power = game.num(m.p, ctx); if (m.t !== undefined) ch.toughness = game.num(m.t, ctx);
@@ -48,10 +57,11 @@ export function computeField(game) {
   const ctxOf = e => ({ you: e.you, self: e.source, chosenType: s.objs[e.source]?.chosen?.type, chosenColor: s.objs[e.source]?.chosen?.color });
   const collect = view => {
     const list = [];
-    for (const f of s.fx) list.push({ key: 'fx' + f.id, ts: f.ts, mods: f.mods, ids: f.ids, you: f.you, source: f.source, fixed: true });
+    for (const f of s.fx) if (f.until !== 'source' || s.objs[f.source]?.zone === 'battlefield' && !s.objs[f.source].phased && s.objs[f.source].controller0 === f.you) list.push({ key: 'fx' + f.id, ts: f.ts, mods: f.mods, ids: f.ids, you: f.you, source: f.source, fixed: true });
+    for (const id of s.zones.command) { const o = s.objs[id]; if (o.emblem) for (const a of o.def.abilities) if (a.kind === 'static' && !a.unknown) list.push({ key: `${id}/${a.text}/${a.mods.map(m => m.layer).join()}`, ts: o.ts, mods: a.mods, affects: a.affects, cond: a.cond, you: o.controller, source: id }); }
     for (const [id, ch] of view) for (let i = 0; i < ch.abilities.length; i++) {
       const a = ch.abilities[i];
-      if (a.kind !== 'static' || a.unknown) continue;
+      if (a.kind !== 'static' || a.unknown || a.zones && !a.affects) continue;
       list.push({ key: `${id}/${a.text}/${a.mods.map(m => m.layer).join()}/${i > 90 ? i : ''}`, ts: s.objs[id].ts, mods: a.mods, affects: a.affects, cond: a.cond, cda: a.cda, you: ch.controller, source: id });
     }
     return list;
@@ -118,6 +128,7 @@ const KEYWORD_COUNTERS = new Set(['flying', 'first strike', 'double strike', 'de
 
 function change(game, ch, m, ctx, o) {
   const r = { ...ch };
+  if (m.copy) { const d = m.copy; Object.assign(r, { name: d.name, cost: d.cost, colors: d.colors, supertypes: d.supertypes, types: d.types, subtypes: d.subtypes, power: d.power, toughness: d.toughness, abilities: d.abilities, mv: manaValue(d.cost) }); }
   if (m.control !== undefined) r.controller = m.control === 'you' ? ctx.you : m.control;
   if (m.types) { r.types = [...m.types, ...ch.types.filter(t => m.keepLand && t === 'land')]; r.subtypes = [...(m.subs || [])]; }
   if (m.addTypes) r.types = [...new Set([...r.types, ...m.addTypes])];
@@ -129,8 +140,10 @@ function change(game, ch, m, ctx, o) {
     r.abilities = ch.abilities.filter(a => a.granted);
   }
   if (m.colors) r.colors = m.colors;
+  if (m.addChosenColor && ctx.chosenColor) r.colors = [...new Set([...r.colors, ctx.chosenColor])];
   if (m.addColors) r.colors = [...new Set([...r.colors, ...m.addColors])];
   if (m.loseAll) { r.abilities = []; }
+  if (m.lose) r.abilities = r.abilities.filter(a => !(a.kind === 'keyword' && a.k === m.lose));
   if (m.add) r.abilities = [...r.abilities, { ...m.add, granted: true }];
   if (m.rule) r.abilities = [...r.abilities, { kind: 'rule', rule: m.rule, except: m.except, by: m.by, source: ctx.self, text: m.rule }];
   const n = v => game.num(v, { ...ctx });

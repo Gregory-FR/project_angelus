@@ -3,6 +3,7 @@ import { matches, parseFilter } from './filter.js';
 import { symbols } from './oracle.js';
 import { readCost, payFrom, plan, showCost } from './mana.js';
 const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.slice(1), pk = i => 'p' + i;
+const LAND = parseFilter('land');
 const COLORS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colourless' };
 const ANY_TARGET = parseFilter('creature, planeswalker, or battle') || { alts: ['creature', 'planeswalker', 'battle'].map(t => ({ types: [t], subs: [] })) };
 /** Same step, but its target numbers moved up by k (used when several modes are joined). */
@@ -24,38 +25,68 @@ export const castMethods = {
     if (['split', 'modal_dfc', 'adventure'].includes(l) && o.zone !== 'stack') return d.map((_, i) => i);
     return [0];
   },
+  /** Every way this side may be cast: from where, and for which cost (118.9: only one alternative cost). `alt` names it in the action's key. */
+  ways(p, o, def) {
+    const out = [], first = this.permission(p, o), abilities = o.zone === 'battlefield' ? def.abilities : this.offAbilities(o, def); if (first) out.push({ way: first });
+    for (const a of abilities) if (a.kind === 'altcost' && a.cost && !a.unknown && (a.from || 'hand') === o.zone && o.owner === p && (!a.cond || this.cond(a.cond, { you: p, self: o.id }))) out.push({ way: a.from || 'hand', alt: a.name, cost: a.cost, label: a.label, flag: a.flag });
+    if (o.zone === 'graveyard' && o.owner === p) for (const [, r] of this.ruleAbilities('escape')) if (!def.types.includes('land')) { out.push({ way: 'graveyard', alt: 'escape', cost: { mana: def.cost, exileGrave: { n: r.exile } }, label: 'escape' }); break; }
+    if (first || o.zone === 'hand') for (const [c, r] of this.ruleAbilities('free')) {
+      const v = { ...this.offChar(o, def, p) }; if (r.who === 'you' && c.controller !== p || !matches({ ...r.filter, spell: undefined }, v, { you: p, self: null })) continue;
+      if (r.lands && v.mv > this.permanents(LAND, {}).filter(x => x.controller === p).length) continue;
+      out.push({ way: first || 'hand', alt: 'free', cost: {}, label: `without paying its mana cost (${c.name})`, flash: r.flash }); break;
+    }
+    return out;
+  },
+  offAbilities(o, def) { const c = this.ch(o.id); return def === o.def && c ? c.abilities : def.abilities; },
   /** May this card be cast from its zone at all? Returns the way, or null. */
   permission(p, o) {
     if (o.zone === 'hand') return o.owner === p ? 'hand' : null;
     if (o.zone === 'command') return o.commander && o.owner === p ? 'command' : null;
-    if (o.zone === 'graveyard' && o.owner === p) return o.def.abilities.some(a => a.kind === 'flashback') ? 'flashback' : o.def.abilities.some(a => a.q === 'castFromGrave') ? 'graveyard' : null;
+    if (o.zone === 'graveyard' && o.owner === p) { const l = this.ch(o.id).abilities; return l.some(a => a.kind === 'flashback' && !a.unknown) ? 'flashback' : l.some(a => a.q === 'castFromGrave') || this.playerRule('playFromGrave', p) ? 'graveyard' : null; }
     if (o.zone === 'exile' && (o.onAdventure && o.owner === p || o.mayPlay?.who === p && o.mayPlay.turn === this.s.turn)) return 'exile';
     if (o.zone === 'library' && this.s.searching === p && o.owner === p && o.def.abilities.some(a => a.q === 'castWhileSearching')) return 'searching';
     return null;
   },
   /** null when it may be cast, otherwise the reason why not. */
-  whyNotCast(p, id, face = 0, { free } = {}) {
+  whyNotCast(p, id, face = 0, { free, alt } = {}) {
     const o = this.obj(id); if (!o || !o.def) return 'That card isn\'t there any more.';
-    const def = (o.defs || [o.def])[face], way = this.permission(p, o);
-    if (!def) return 'That card has no such side.';
+    const def = (o.defs || [o.def])[face]; if (!def) return 'That card has no such side.';
+    const how = alt ? this.ways(p, o, def).find(w => w.alt === alt) : null, way = alt ? how?.way : this.permission(p, o);
     if (def.types.includes('land')) return 'Lands are played, not cast (305.1).';
     if (!way && !free) return `${def.name} can't be cast from the ${o.zone === 'command' ? 'command zone' : o.zone} (601.3).`;
-    const instant = def.types.includes('instant') || def.abilities.some(a => a.kind === 'keyword' && a.k === 'flash') || this.flashFor(p, def);
+    const instant = def.types.includes('instant') || def.abilities.some(a => a.kind === 'keyword' && a.k === 'flash') || this.flashFor(p, def) || how?.flash;
     const inResolution = way === 'searching' || free;
+    if (!def.cost && !free && !alt && (way !== 'flashback' || this.ch(id).abilities.find(a => a.kind === 'flashback')?.none)) return `${def.name} has no mana cost, so it can't be cast for it (118.6).`;
+    if (!free && this.splitSecond()) return this.splitSecond();
     if (!inResolution && !instant && !this.sorceryTime(p)) return this.s.active !== p ? `${def.name} can only be cast on your own turn (307.1).` : !['main1', 'main2'].includes(this.s.step) ? `${def.name} can only be cast in a main phase (307.1).` : `${def.name} needs an empty stack (307.1).`;
     if (this.playerRule('sorcerySpeed', p) && (inResolution || !this.sorceryTime(p))) return 'Something on the battlefield only lets you cast spells when you could cast a sorcery.';
+    for (const [c, r] of this.ruleAbilities('spellLimit')) if (c.controller === p) { if (r.yours && this.s.active !== p) return `${c.name}: you can cast spells only during your turn.`; if (r.most && this.didThis(p, 'cast') >= r.most) return `${c.name}: no more than ${r.most} spells each turn.`; }
     if (this.playerRule('oneSpell', p) && this.didThis(p, 'cast') >= 1) return 'You can\'t cast more than one spell this turn.';
-    const eff = this.castEffect(def); if (eff && !this.targetsExist(p, eff, { ...o, source: id, def, zone: 'stack' })) return `${def.name} has no legal target (601.2c).`;
+    const eff = this.castEffect(alt === 'bestow' ? this.bestowDef(def) : def); if (eff && !this.targetsExist(p, eff, { ...o, source: id, def, zone: 'stack' })) return `${def.name} has no legal target (601.2c).`;
     if (free) return null;
-    const cost = this.totalCost(p, o, def, way, { least: true });
+    const cost = this.totalCost(p, o, def, way, { least: true, how });
     if (cost.impossible) return cost.impossible;
+    if (cost.life && this.player(p).life < cost.life) return 'Not enough life.';
     if (!this.affordable(p, readCost(cost.mana, 0))) return `Not enough mana for ${def.name}: it costs ${cost.mana || '{0}'} (601.2h).`;
     return null;
   },
+  splitSecond() { const k = this.s.zones.stack.find(i => this.obj(i).kind === 'card' && this.ch(i).keywords.has('split second')); return k != null ? `${this.name(k)} has split second: only mana abilities until it's gone (702.61).` : null; },
+  whyNotSuspend(p, id) {
+    const o = this.obj(id), a = o?.def?.abilities.find(a => a.kind === 'suspend'); if (!a || o.zone !== 'hand' || o.owner !== p) return 'It can\'t be suspended.';
+    const def = o.def, instant = def.types.includes('instant') || def.abilities.some(x => x.k === 'flash') || this.flashFor(p, def); if (!instant && !this.sorceryTime(p)) return 'Suspend it when you could begin to cast it (702.62a).';
+    if (this.splitSecond()) return this.splitSecond(); return this.affordable(p, readCost(a.cost, 0)) ? null : `Not enough mana: ${a.cost}.`;
+  },
+  *suspend(p, id) { // a special action (116.2f)
+    const why = this.whyNotSuspend(p, id); if (why) { this.error = why; return false; } const a = this.obj(id).def.abilities.find(a => a.kind === 'suspend'), name = this.name(id), undo = this.snapshot();
+    if (!(yield* this.payMana(p, readCost(a.cost, 0), `Suspend ${name}`, { cancel: true }))) { this.restore(undo); return false; }
+    const m = yield* this.moveAll([{ id, to: 'exile', silent: true }]), o = this.obj(m[id]); if (o) { o.suspended = true; o.counters.time = a.n; } this.dirty(); this.log(`${this.player(p).name} suspends ${name} with ${a.n} time counter${a.n > 1 ? 's' : ''}.`, { player: p }); return true;
+  },
   canCast(p, id, face, o) { return !this.whyNotCast(p, id, face, o); },
   flashFor(p, def) { for (const v of this.field().values()) if (v.controller === p) for (const a of v.abilities) if (a.q === 'flash' && matches(a.filter, { ...def, id: null, keywords: new Set(), mv: 0, controller: p, counters: {} }, { you: p })) return true; return false; },
+  /** 702.103: cast for its bestow cost, it's an Aura and not a creature. */
+  bestowDef(def) { return { ...def, types: def.types.filter(t => t !== 'creature'), subtypes: ['Aura'], abilities: [...def.abilities, { kind: 'enchant', filter: parseFilter('creature'), text: 'Enchant creature' }], bestowBase: def }; },
   castEffect(def) {
-    if (def.subtypes.includes('Aura')) { const e = def.abilities.find(a => a.kind === 'enchant'); return e && !e.unknown ? { targets: [{ min: 1, max: 1, player: e.player, filter: e.filter, zone: 'battlefield', text: e.text }], steps: [] } : { targets: [{ min: 1, max: 1, filter: { alts: [{ types: [], subs: [] }] }, zone: 'battlefield', text: 'Enchant' }], steps: [] }; }
+    if (def.subtypes.includes('Aura')) { const e = def.abilities.find(a => a.kind === 'enchant'); return e && !e.unknown ? { targets: [{ min: 1, max: 1, player: e.player, filter: e.filter, zone: e.grave ? 'graveyard' : 'battlefield', whose: 'any', text: e.text }], steps: [] } : { targets: [{ min: 1, max: 1, filter: { alts: [{ types: [], subs: [] }] }, zone: 'battlefield', text: 'Enchant' }], steps: [] }; }
     return def.abilities.find(a => a.kind === 'spell')?.effect || null;
   },
   whyNotLand(p, id, face = 0) {
@@ -69,11 +100,14 @@ export const castMethods = {
     return null;
   },
   whyNotActivate(p, id, i, { paying } = {}) {
+    const odd = this.ch(id)?.abilities[i]; if (odd?.kind === 'activated' && !odd.cost) return `I don't know how to pay for this one: ${odd.text} Do it by hand.`;
     const o = this.obj(id), c = o && this.ch(id), a = c?.abilities[i]; if (!a || a.kind !== 'activated') return 'That ability isn\'t there.';
     const zone = a.zone || 'battlefield';
     if (o.zone !== zone) return `That ability works only from the ${zone}.`;
     if ((zone === 'battlefield' ? c.controller : o.owner) !== p) return 'Only its controller can use that ability (602.2).';
+    if (!a.mana && this.splitSecond()) return this.splitSecond();
     if (paying && (!a.mana || a.instantOnly)) return 'Only mana abilities can be used while paying (605.3a).';
+    if (zone === 'battlefield' && c.rules.some(r => r.rule === 'no abilities' || r.rule === 'no abilities but mana' && !a.mana)) return `Something stops ${c.name}'s abilities from being used.`;
     if (a.sorcery && !this.sorceryTime(p)) return 'That ability can only be used at sorcery speed (602.5d).';
     if (a.once && this.s.onceUsed[`${id}/${a.text}`]) return 'Already used this turn.';
     if (a.loyalty && o.loyaltyTurn === this.s.turn) return 'One loyalty ability a turn for each planeswalker (606.3).';
@@ -92,24 +126,27 @@ export const castMethods = {
       for (const f of this.facesOf(o)) {
         const def = (o.defs || [o.def])[f], tail = f ? ':' + f : '';
         if (def.types.includes('land')) { if (!this.whyNotLand(p, id, f)) out.push({ key: `play:${id}${tail}`, type: 'play', id, label: `Play ${def.name}` }); }
-        else if (this.permission(p, o) && !this.whyNotCast(p, id, f)) out.push({ key: `cast:${id}${tail}`, type: 'cast', id, label: `Cast ${def.name}`, cost: this.totalCost(p, o, def, this.permission(p, o), { least: true }).mana, manual: def.abilities.some(a => a.unknown) });
+        else for (const w of this.ways(p, o, def)) if (!this.whyNotCast(p, id, f, { alt: w.alt })) out.push({ key: `cast:${id}${w.alt ? `:${f}:${w.alt}` : tail}`, type: 'cast', id, alt: w.alt, label: `Cast ${def.name}${w.label ? ` (${w.label})` : ''}`, cost: this.totalCost(p, o, def, w.way, { least: true, how: w.alt ? w : null }).mana, manual: def.abilities.some(a => a.unknown) });
       }
-      if (o.zone !== 'exile' && o.zone !== 'command') o.def.abilities.forEach((a, i) => { if (a.kind === 'activated' && a.zone === o.zone && !this.whyNotActivate(p, id, i)) out.push({ key: `act:${id}:${i}`, type: 'activate', id, label: `${o.def.name}: ${a.text}`, manual: a.unknown }); });
+      if (o.zone === 'hand' && o.def.abilities.some(a => a.kind === 'suspend') && !this.whyNotSuspend(p, id)) out.push({ key: `susp:${id}`, type: 'activate', id, label: `Suspend ${o.def.name}` });
+      if (o.zone !== 'exile' && o.zone !== 'command') o.def.abilities.forEach((a, i) => { if (a.kind === 'activated' && a.zone === o.zone && !this.whyNotActivate(p, id, i)) out.push({ key: `act:${id}:${i}`, type: 'activate', id, label: `${o.def.name}: ${a.text.replaceAll('~', o.def.name)}`, manual: a.unknown }); });
     }
-    for (const c of this.field().values()) if (c.controller === p) c.abilities.forEach((a, i) => { if (a.kind === 'activated' && !this.whyNotActivate(p, c.id, i)) out.push({ key: `act:${c.id}:${i}`, type: a.mana ? 'mana' : 'activate', id: c.id, label: `${c.name}: ${a.text}`, manual: a.unknown }); });
+    for (const c of this.field().values()) if (c.controller === p) c.abilities.forEach((a, i) => { if (a.kind === 'activated' && !this.whyNotActivate(p, c.id, i)) out.push({ key: `act:${c.id}:${i}`, type: a.mana ? 'mana' : 'activate', id: c.id, label: `${c.name}: ${a.text.replaceAll('~', c.name)}`, manual: a.unknown }); });
     for (const id of s.zones.command) { const o = this.obj(id); if (o.emblem && o.owner === p) void o; }
     out.push({ key: 'pass', type: 'pass', label: 'Pass' }, { key: 'concede', type: 'concede', label: 'Concede' });
     return out;
   },
   whyNot(p, key) {
-    const [k, id, x] = String(key).split(':');
-    if (k === 'play') return this.whyNotLand(p, +id, +(x || 0)); if (k === 'cast') return this.whyNotCast(p, +id, +(x || 0)); if (k === 'act') return this.whyNotActivate(p, +id, +x);
+    const [k, id, x, alt] = String(key).split(':');
+    if (k === 'susp') return this.whyNotSuspend(p, +id);
+    if (k === 'play') return this.whyNotLand(p, +id, +(x || 0)); if (k === 'cast') return this.whyNotCast(p, +id, +(x || 0), { alt }); if (k === 'act') return this.whyNotActivate(p, +id, +x);
     return null;
   },
   *perform(p, key, a) {
-    const [k, id, x] = key.split(':');
+    const [k, id, x, alt] = key.split(':');
+    if (k === 'susp') return yield* this.suspend(p, +id);
     if (k === 'play') return yield* this.playLand(p, +id, +(x || 0));
-    if (k === 'cast') return yield* this.cast(p, +id, { face: +(x || 0), byHand: a.byHand });
+    if (k === 'cast') return yield* this.cast(p, +id, { face: +(x || 0), byHand: a.byHand, alt });
     if (k === 'act') return yield* this.activate(p, +id, +x, { byHand: a.byHand, option: a.option });
     return false;
   },
@@ -122,33 +159,34 @@ export const castMethods = {
   },
 
   // ---------- casting ----------
-  *cast(p, id, { face = 0, free = false, byHand = false } = {}) {
-    const s = this.s, why = this.whyNotCast(p, id, face, { free }); if (why) { this.error = why; return false; }
-    const undo = this.snapshot(), o0 = this.obj(id), from = o0.zone, way = this.permission(p, o0), def = (o0.defs || [o0.def])[face], name = def.name;
+  *cast(p, id, { face = 0, free = false, byHand = false, alt } = {}) {
+    const s = this.s, why = this.whyNotCast(p, id, face, { free, alt }); if (why) { if (free) this.log(`${this.name(id)} can't be cast: ${why}`); else this.error = why; return false; } // during a resolution it's just not possible; that's no wrong answer
+    const undo = this.snapshot(), o0 = this.obj(id), from = o0.zone, def0 = (o0.defs || [o0.def])[face], def = alt === 'bestow' ? this.bestowDef(def0) : def0, name = def.name, how = alt ? this.ways(p, o0, def0).find(w => w.alt === alt) : null, way = how?.way || this.permission(p, o0);
+    const flashCost = way === 'flashback' ? this.ch(id).abilities.find(a => a.kind === 'flashback') : null, willExile = way === 'graveyard' && !how && this.playerRule('playFromGrave', p);
     const back = why => { this.restore(undo); if (why) this.log(`${name} isn't cast after all: ${why}. Everything goes back to how it was.`, { rule: '734.1' }); return false; };
     // a) onto the stack
     const adventure = def.layout === 'adventure' && face === 1;
     const nid = this.relocate(id, 'stack', { controller: p }), o = this.obj(nid);
-    Object.assign(o, { def, castFrom: from, flashback: way === 'flashback', adventure }); this.dirty();
+    Object.assign(o, { def, castFrom: from, flashback: way === 'flashback', flashCost, exileInstead: !!willExile, adventure, castAs: alt, ...(how?.flag ? { [how.flag]: true } : {}) }); this.dirty();
     // b) modes, X, kicker
     let effect = this.castEffect(def);
     if (effect?.modes) { effect = yield* this.pickModes(p, { text: def.text }, effect, nid, true); if (!effect) return back(); }
     o.effect = effect;
     const kick = def.abilities.find(a => a.kind === 'kicker'); o.kicked = 0;
     if (kick && !free) {
-      const can = n => this.affordable(p, readCost(this.totalCost(p, o, def, way, { kicked: n }).mana, 0));
+      const can = n => this.affordable(p, readCost(this.totalCost(p, o, def, way, { kicked: n, how }).mana, 0));
       if (kick.multi) { let max = 0; while (max < 20 && can(max + 1)) max++; if (max) { const a = yield* this.ask({ kind: 'number', player: p, title: `${name}: how many times do you pay the multikicker ${kick.cost}?`, min: 0, max, cancel: true }); if (a.cancel) return back(); o.kicked = a.n; } }
       else if (can(1)) { const r = yield* this.choose(p, 'may', `Pay the kicker ${kick.cost} for ${name}?`, [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }], { always: true, cancel: true }); if (!r) return back(); o.kicked = r[0] === 'yes' ? 1 : 0; }
     }
     if (/\{X\}/.test(def.cost)) {
-      if (free) o.x = 0;
-      else { const max = this.biggestX(p, o, def, way); const a = yield* this.ask({ kind: 'number', player: p, what: 'x', title: `${name}: choose X`, min: 0, max, cancel: true }); if (a.cancel) return back(); o.x = a.n; }
+      if (free || how && !/X/.test(how.cost.mana || '')) o.x = 0;
+      else { const max = this.biggestX(p, o, def, way, how); const a = yield* this.ask({ kind: 'number', player: p, what: 'x', title: `${name}: choose X`, min: 0, max, cancel: true }); if (a.cancel) return back(); o.x = a.n; }
       this.dirty();
     }
     // c, d) targets and division
     if (effect?.targets.length) { const t = yield* this.pickTargets(p, effect, o, { cancel: true }); if (!t) return back(t === null ? 'no legal targets' : null); o.targets = t.targets; o.division = t.division; }
     // f) the total cost is fixed now
-    const cost = this.totalCost(p, o, def, way, { kicked: o.kicked, free }), need = readCost(cost.mana, o.x || 0);
+    const cost = this.totalCost(p, o, def, way, { kicked: o.kicked, free, how }), need = readCost(cost.mana, o.x || 0);
     if (cost.impossible) return back(cost.impossible);
     if (cost.life && this.player(p).life < cost.life) return back('not enough life');
     need.life = 0; if (!(yield* this.choosePhyrexian(p, need, name))) return back();
@@ -168,13 +206,16 @@ export const castMethods = {
   },
   targetText(o) { const t = (o.targets || []).flat(); return t.length ? `, targeting ${t.map(k => this.name(k)).join(', ')}` : ''; },
   /** Mana cost or alternative cost + increases - reductions (601.2f). */
-  totalCost(p, o, def, way, { kicked = 0, free = false, least = false } = {}) {
-    let base = free ? '' : way === 'flashback' ? def.abilities.find(a => a.kind === 'flashback').cost : def.cost || '';
+  totalCost(p, o, def, way, { kicked = 0, free = false, least = false, how = null } = {}) {
+    const flash = way === 'flashback' ? o.flashCost || this.ch(o.id).abilities.find(a => a.kind === 'flashback') : null;
+    let base = free ? '' : how ? how.cost.mana || '' : flash ? flash.cost : def.cost || '', life = 0;
     if (kicked) base += def.abilities.find(a => a.kind === 'kicker').cost.repeat(kicked);
     let more = 0, less = 0; const other = [], c = { ...this.offChar(o, def, p) };
+    const extra = how ? { ...how.cost, mana: undefined } : flash?.other; if (extra && Object.values(extra).some(v => v !== undefined)) { const why = least ? this.whyNotPayOther(p, o.id, extra) : null; if (why) return { mana: base, other, impossible: why }; other.push(extra); }
     if (way === 'command') more += 2 * (this.player(p).cmdCasts[o.cardId] || 0);
     for (const a of def.abilities) {
       if (a.kind === 'addcost' && a.cost) { const why = least ? this.whyNotPayOther(p, o.id, a.cost) : null; if (why) return { mana: base, other, impossible: why }; if (a.cost.mana) base += a.cost.mana; other.push(a.cost); }
+      if (a.kind === 'strive') base += a.cost.repeat(Math.max(0, (o.targets || []).flat().length - 1));
       if (a.kind === 'selfCost' && (!a.cond || this.cond(a.cond, { you: p, self: o.id }))) less += a.times * this.num(a.amount, { you: p, self: o.id });
     }
     for (const v of this.field().values()) for (const a of v.abilities) if (a.kind === 'playerRule' && a.q === 'cost' && (a.who === 'any' || (a.who === 'you') === (v.controller === p)) && matches(a.filter, c, { you: v.controller, self: v.id, chosenType: this.obj(v.id)?.chosen?.type })) a.n > 0 ? more += a.n : less -= a.n;
@@ -182,10 +223,11 @@ export const castMethods = {
     // X is generic too, so reductions can eat into it
     const xs = (rest.match(/\{X\}/g) || []).length * (o.x || 0); if (xs && o.zone === 'stack') { generic += xs; rest = rest.replace(/\{X\}/g, ''); }
     generic = Math.max(0, generic - less);
-    return { mana: (generic || !rest ? `{${generic}}` : '') + rest, other };
+    const size = generic + symbols(rest).reduce((n, y) => n + (/^2\//.test(y) ? 2 : /^[XYZ]$/.test(y) ? 0 : 1), 0); if (size < 3 && this.playerRule('atLeast3', p)) generic += 3 - size; // worked out last (601.2f)
+    return { life, mana: (generic || !rest ? `{${generic}}` : '') + rest, other };
   },
   offChar(o, def, p) { return { id: o.id, name: def.name, types: def.types, subtypes: def.subtypes, supertypes: def.supertypes, colors: def.colors, keywords: new Set(def.abilities.filter(a => a.kind === 'keyword').map(a => a.k)), mv: this.ch(o.id)?.mv ?? 0, power: def.power, toughness: def.toughness, controller: p, owner: o.owner, counters: {} }; },
-  biggestX(p, o, def, way) { let x = 0; while (x < 200) { o.x = x + 1; const c = this.totalCost(p, o, def, way, { kicked: o.kicked }); if (!this.affordable(p, readCost(c.mana, x + 1), null, true)) break; x++; } if (x === 0 || this.oddSources(p).length) x = Math.max(x, this.oddSources(p).length ? 99 : 0); delete o.x; return x; },
+  biggestX(p, o, def, way, how) { let x = 0; while (x < 200) { o.x = x + 1; const c = this.totalCost(p, o, def, way, { kicked: o.kicked, how }); if (!this.affordable(p, readCost(c.mana, x + 1), null, true)) break; x++; } if (x === 0 || this.oddSources(p).length) x = Math.max(x, this.oddSources(p).length ? 99 : 0); delete o.x; return x; },
   *choosePhyrexian(p, need, name) {
     for (const cs of need.phyrexian) {
       const mana = { ...need, pips: [...need.pips, cs], phyrexian: [] }, canMana = this.affordable(p, mana), canLife = this.player(p).life >= need.life + 2;
@@ -231,7 +273,7 @@ export const castMethods = {
     if (!a.cost) { const r = yield* this.ask({ kind: 'byHand', player: p, title: `Pay this cost by hand: ${name}`, text: a.text.split(':')[0], source: id, cancel: true }); if (r.cancel) return back(); }
     if (!(yield* this.payOther(p, id, cost, o))) return back('a cost can\'t be paid');
     if (a.once) s.onceUsed[`${id}/${a.text}`] = true;
-    this.log(`${this.player(p).name} uses ${name}: ${a.text}${this.targetText(o)}`, { player: p, id: nid });
+    this.log(`${this.player(p).name} uses ${name}: ${a.text.replaceAll('~', name)}${this.targetText(o)}`, { player: p, id: nid });
     this.targetedEvents(o); this.fire([{ type: 'activate', player: p, source: id, id: nid }]);
     if (a.cycling) this.fire([{ type: 'cycle', player: p, id, newId: s.moved[id], ch: c }]);
     return true;
@@ -313,7 +355,10 @@ export const castMethods = {
     this.player(p).mana.push(...o[k]); if (ctx.produced !== undefined) ctx.produced += o[k].length; this.dirty();
     if (o[k].length) this.log(`${this.player(p).name} adds ${o[k].map(c => `{${c}}`).join('')}${ctx.src ? ` from ${ctx.src.name}` : ''}.`, { mana: true });
   },
+  /** "As though it were mana of any color" (609.4b): a coloured symbol takes anything, a colourless one doesn't change. */
+  loosen(p, need) { return need.loose || !this.playerRule('anyColor', p) ? need : { ...need, loose: true, pips: need.pips.map(s => s.some(c => 'WUBRG'.includes(c)) ? ['W', 'U', 'B', 'R', 'G', 'C'] : s) }; },
   affordable(p, need, without, strict) {
+    need = this.loosen(p, need);
     const life = this.player(p).life, n = { pips: need.pips, generic: need.generic };
     const ok = plan(this.player(p).mana, n, this.manaSources(p, without)) || (!strict && !this._odd && this.oddSources(p, without).length > 0);
     return !!ok && (need.phyrexian.length * 2 <= life || true);
@@ -322,6 +367,7 @@ export const castMethods = {
   spend(p, idx) { const me = this.player(p); me.mana = me.mana.filter((_, i) => !idx.includes(i)); this.dirty(); },
   /** Mana abilities first, then the payment. False when the player gives up. */
   *payMana(p, need, title, { byHand, without, cancel } = {}) {
+    need = this.loosen(p, need);
     for (let guard = 0; guard < 300; guard++) {
       const me = this.player(p), hand = byHand || me.payByHand, ready = payFrom(me.mana, need), way = plan(me.mana, need, this.manaSources(p, without));
       if (!hand && ready) { this.spend(p, ready); return true; }
@@ -353,13 +399,13 @@ export const castMethods = {
   candidates(p, t, o) {
     const src = o.kind === 'ability' || !o.def ? o.ch || this.ch(o.source) : this.ch(o.id) || o.ch, self = o.kind === 'ability' ? o.source : o.id ?? o.source, out = [], x = o.x ?? o.ctx?.x ?? 0;
     const ctx = { you: p, self, that: o.ctx?.that, defending: o.ctx?.defending, itSubtypes: null, x };
-    if (t.any || t.player) for (const i of this.order()) if (t.any || t.player === 'any' || i !== p) out.push(pk(i));
+    if (t.any || t.player) for (const i of this.order()) if (t.any || t.player === 'any' || i !== p) if (this.canTarget(pk(i), p, src)) out.push(pk(i));
     const f = t.any ? ANY_TARGET : t.filter;
     if (t.ability) for (const i of this.s.zones.stack) if (this.obj(i).kind === 'ability' && i !== o.id && (!o.ability || i !== o.id)) out.push(i);
     if (!f) return out;
     const fc = this.fctx(ctx), zone = t.zone || 'battlefield';
     if (zone === 'battlefield') { for (const c of this.field().values()) if (!(t.other && c.id === self) && matches(f, c, fc) && this.canTarget(c.id, p, src)) out.push(c.id); }
-    else if (zone === 'graveyard') { for (const pl of this.s.players) if (t.whose === 'any' || (t.whose === 'you') === (pl.i === p)) for (const i of pl.graveyard) if (matches({ ...f, card: undefined, ctrl: undefined }, this.ch(i), { ...fc })) out.push(i); }
+    else if (zone === 'graveyard') { for (const pl of this.s.players) if (t.whose === 'any' || (t.whose === 'you') === (pl.i === p)) for (const i of pl.graveyard) if (matches({ ...f, card: undefined, ctrl: undefined }, this.ch(i), { ...fc }) && (!t.lesser || this.ch(i).mv < (this.s.lki[o.ctx?.it?.[0]]?.mv ?? 0))) out.push(i); }
     else if (zone === 'stack') for (const i of this.s.zones.stack) if (this.obj(i).kind === 'card' && i !== o.id && matches(f, this.ch(i), fc)) out.push(i);
     return out;
   },
@@ -380,7 +426,7 @@ export const castMethods = {
       targets.push(r);
       if (t.divide) {
         const total = typeof t.divide === 'number' ? t.divide : x; division = {};
-        if (r.length === 1) division[r[0]] = total;
+        if (r.length === 1) division[r[0]] = total; else if (!r.length) division = {};
         else { const a = yield* this.ask({ kind: 'split', what: 'divide', player: p, title: `Divide ${total}`, total, options: r.map(k => this.opt(k)), cancel, check: v => r.every(k => v[k] >= 1) ? null : 'Each target needs at least 1 (601.2d).' }); if (a.cancel) return false; division = a.split; }
       }
     }
