@@ -1,6 +1,6 @@
 // Ready-made decks. Every line is "number name".
 export const DECKS = {
-  'Soul Sisters': { note: 'White. Life gain sets off more life gain. Many triggers.', list: `4 Soul Warden
+  'Soul Sisters': { colors: 'W', note: 'Life gain sets off more life gain. Many triggers.', list: `4 Soul Warden
 4 Soul's Attendant
 4 Ajani's Pridemate
 4 Archangel of Thune
@@ -12,7 +12,7 @@ export const DECKS = {
 3 Swords to Plowshares
 2 Day of Judgment
 22 Plains` },
-  'Goblins': { note: 'Red. Tokens by the handful, and something happens for each one.', list: `4 Impact Tremors
+  'Goblins': { colors: 'R', note: 'Tokens by the handful, and something happens for each one.', list: `4 Impact Tremors
 4 Dragon Fodder
 4 Krenko's Command
 4 Hordeling Outburst
@@ -23,7 +23,7 @@ export const DECKS = {
 4 Lightning Bolt
 4 Shock
 22 Mountain` },
-  'Aristocrats': { note: 'Black. Creatures die, everyone else pays for it.', list: `4 Blood Artist
+  'Aristocrats': { colors: 'B', note: 'Creatures die, everyone else pays for it.', list: `4 Blood Artist
 4 Zulaport Cutthroat
 4 Viscera Seer
 4 Doomed Traveler
@@ -35,7 +35,7 @@ export const DECKS = {
 2 Damnation
 1 Kitchen Finks
 23 Swamp` },
-  'Elves and Wurms': { note: 'Green. Mana elves, land searches and Panglacial Wurm.', list: `4 Llanowar Elves
+  'Elves and Wurms': { colors: 'G', note: 'Mana elves, land searches and Panglacial Wurm.', list: `4 Llanowar Elves
 4 Elvish Mystic
 4 Elvish Visionary
 4 Elvish Archdruid
@@ -46,7 +46,7 @@ export const DECKS = {
 4 Giant Growth
 3 Beast Within
 22 Forest` },
-  'Blue Tempo': { note: 'Blue. Counterspells and flyers. Good for practising responses.', list: `4 Counterspell
+  'Blue Tempo': { colors: 'U', note: 'Counterspells and flyers. Good for practising responses.', list: `4 Counterspell
 4 Cancel
 4 Unsummon
 4 Opt
@@ -57,7 +57,7 @@ export const DECKS = {
 4 Man-o'-War
 2 Clone
 22 Island` },
-  'Giada Commander': { note: 'Commander. 100 cards, Giada in the command zone.', commander: 'Giada, Font of Hope', list: `1 Serra Angel
+  'Giada Commander': { colors: 'W', note: 'Commander. 100 cards, Giada in the command zone.', commander: 'Giada, Font of Hope', list: `1 Serra Angel
 1 Baneslayer Angel
 1 Lyra Dawnbringer
 1 Archangel of Thune

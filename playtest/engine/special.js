@@ -2,12 +2,16 @@
 // new card with the same words works too. Each one is a step carried out by the method with the same name.
 import { matches, parseFilter } from './filter.js';
 import { readCost } from './mana.js';
+import { downDef } from './down.js';
+import { roomDef, keyword } from './oracle.js';
 const C = parseFilter('creature');
 const T = (text, extra = {}) => ({ min: 1, max: 1, zone: 'battlefield', text, ...extra });
 const sp = (fn, more = {}) => [{ do: 'special', fn, ...more }];
 
 /** Whole effect text -> steps. `~` stands for the card itself. */
 export const SPECIALS = [
+  [/^do the (fading|vanishing|myriad) procedure\.?$/i, m => ({ steps: [{ do: 'special', fn: m[1].toLowerCase() }] })],
+  [/^do the cumulative upkeep procedure for (.+?)\.?$/i, m => ({ steps: [{ do: 'special', fn: 'cumulative', ...(/life/.test(m[1]) ? { life: parseInt(m[1], 10) } : { cost: m[1] }) }] })],
   [/^Reveal the top card of your library and put that card into your hand\. You lose life equal to its mana value\. You may repeat this process any number of times\.$/, () => ({ steps: sp('adNauseam') })],
   [/^Choose a card name\. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name\. Put that card into your hand and exile all other cards revealed this way\.$/, () => ({ steps: sp('consultation') })],
   [/^Exile the top card of your library\. You may put that card into your hand unless it has the same name as another card exiled this way\. Repeat this process until/, () => ({ steps: sp('taintedPact') })],
@@ -36,25 +40,27 @@ export const SPECIALS = [
   [/^return to your hand target artifact card in your graveyard with lesser mana value\.$/i, () => ({ targets: [{ min: 1, max: 1, zone: 'graveyard', whose: 'you', filter: parseFilter('artifact card'), lesser: true, text: 'target artifact card in your graveyard with lesser mana value' }], steps: [{ do: 'toHand', what: { ref: 'target', i: 0 } }] })],
   [/^that player's life total becomes (\d+)\. ~ assigns no combat damage this combat\.$/i, m => ({ steps: [...sp('lifeBecomes', { n: +m[1] }), { do: 'rule', what: { ref: 'self' }, rule: 'assigns no combat damage' }] })],
   [/^Untap target attacking creature\. Prevent all combat damage that would be dealt to and dealt by that creature this turn\.$/, () => ({ targets: [T('target attacking creature', { filter: parseFilter('attacking creature') })], steps: [{ do: 'untap', what: { ref: 'target', i: 0 } }, { do: 'rule', what: { ref: 'target', i: 0 }, rule: 'no combat damage' }] })],
+  [/^change the target of target spell or ability with a single target\.$/i, () => ({ targets: [{ min: 1, max: 1, ability: true, filter: parseFilter('spell'), zone: 'stack', single: true, text: 'target spell or ability with a single target' }], steps: sp('retarget') })],
+  [/^it becomes an Aura with enchant creature\. Manifest the top card of your library and attach ~ to it\.$/i, () => ({ steps: sp('formAura') })],
   [/^Search your library for an artifact card with mana cost \{0\} or \{1\}, put it onto the battlefield, then shuffle\.$/, () => ({ steps: [{ do: 'search', say: 'for an artifact card with mana cost {0} or {1}', filter: { ...parseFilter('artifact card'), costs: ['{0}', '{1}'] }, amount: 1, to: 'battlefield' }] })],
 ];
 
 export const specialMethods = {
   /** A card name, typed or picked. Nobody sees hidden cards through the suggestions: only what this player knows. */
   *nameCard(p, title) {
-    const known = new Set(); for (const o of Object.values(this.s.objs)) if (o.def && o.kind === 'card' && !o.token && (o.owner === p || !['library', 'hand'].includes(o.zone) && !o.faceDown)) known.add(o.defs?.[0].name || o.def.name);
+    const known = new Set(); for (const o of Object.values(this.s.objs)) if (o.def && o.kind === 'card' && !o.token && (o.owner === p || !['library', 'hand'].includes(o.zone) && !o.faceDown)) known.add(o.defs?.[0].name || o.def.name), o.def.layout === 'split' && known.add(o.defs[1].name);
     const a = yield* this.ask({ kind: 'name', player: p, title, suggest: [...known].sort() });
     this.log(`${this.player(p).name} names ${a.name}.`); return a.name;
   },
   copyDef(id) { // copiable values: what's printed, plus copy effects (707.2)
-    const o = this.obj(id); if (!o) return null; if (o.faceDown) return { name: '', cost: '', colors: [], supertypes: [], types: ['creature'], subtypes: [], text: '', power: 2, toughness: 2, abilities: [] };
+    const o = this.obj(id); if (!o) return null; if (o.faceDown) return downDef(o.down); if (o.doors) return { ...roomDef(o.roomDefs || o.defs, [false, false]), roomDefs: o.roomDefs || o.defs };
     const f = this.s.fx.filter(f => f.ids.includes(id) && f.mods.some(m => m.copy)).at(-1); return f ? f.mods.find(m => m.copy).copy : o.def.bestowBase || o.def;
   },
   phaseOut(ids) { // 702.26: treated as though it doesn't exist; what's attached goes along
     const f = this.field(), go = new Map();
     for (const id of ids) if (f.has(id)) go.set(id, null);
     for (let more = true; more;) { more = false; for (const c of f.values()) { const h = this.obj(c.id).attachedTo; if (h != null && go.has(h) && !go.has(c.id)) { go.set(c.id, h); more = true; } } }
-    for (const [id, host] of go) { this.s.lki[id] = f.get(id); const o = this.obj(id); o.phased = true; o.phasedWith = ids.includes(id) ? null : host; o.phasedBy = f.get(id).controller; o.attacking = null; o.blocking = null; }
+    for (const [id, host] of go) { this.s.lki[id] = f.get(id); const o = this.obj(id); o.phased = true; o.phasedWith = ids.includes(id) ? null : host; o.phasedBy = f.get(id).controller; o.attacking = null; o.blocking = null; o.band = null; }
     this.dirty(); if (go.size) this.log(`${[...go.keys()].map(i => this.s.lki[i].name).join(', ')} phase${go.size > 1 ? '' : 's'} out.`, { rule: '702.26b' });
   },
   /** At the start of the untap step, everything at once: the phased-out come back, those with phasing leave (502.1). */
@@ -78,6 +84,25 @@ export const specialMethods = {
   *special(st, ctx) {
     const s = this.s, you = ctx.you, me = this.player(you), top = () => me.library[0];
     switch (st.fn) {
+      case 'formAura': { // it stays one for as long as it's there
+        if (this.obj(ctx.self)?.zone === 'battlefield') this.addFx(you, ctx.self, [ctx.self], [{ layer: 4, addSubs: ['Aura'] }, { layer: 6, add: { kind: 'enchant', filter: C, text: 'Enchant creature' } }], null);
+        const r = yield* this.manifestTop(you, 1, 'manifest'), o = this.obj(ctx.self); if (r[0] != null && o?.zone === 'battlefield') { o.attachedTo = r[0]; o.ts = s.ts++; this.dirty(); } return;
+      }
+      case 'retarget': { // 115.7a: another legal target, or it stays as it is
+        const id = ctx.targets[0][0], o = this.obj(id), e = o?.effect || o?.ability?.effect || o?.def?.abilities.find(a => a.kind === 'spell')?.effect; if (o?.zone !== 'stack' || !e) return; const i = o.targets.findIndex(l => l.length), was = o.targets[i][0];
+        const l = this.candidates(o.controller, e.targets[i], o).filter(k => k !== was); if (!l.length) { this.log('There is no other legal target, so nothing changes.', { rule: '115.7a' }); return; }
+        const r = yield* this.choose(you, 'target', `New target for ${this.name(id)}`, l.map(k => this.opt(k)), { always: true, source: id }); o.targets[i] = r; if (o.division) o.division = { [r[0]]: o.division[was] }; this.dirty(); this.log(`${this.name(id)} now targets ${this.name(r[0])}.`); this.targetedEvents(o); return;
+      }
+      case 'unearth': { // 702.84a
+        if (this.obj(ctx.self)?.zone !== 'graveyard') return; const m = yield* this.moveAll([{ id: ctx.self, to: 'battlefield', controller: you, exileOnLeave: true }], ctx), n = m[ctx.self]; if (n == null) return; this.addFx(you, ctx.self, [n], [{ layer: 6, add: keyword('haste') }], null);
+        s.delayed.push({ at: 'end', made: `${s.turn}/${s.step}`, controller: you, source: n, name: this.name(n), ch: this.ch(n), ability: { text: 'At the beginning of the next end step, exile it (unearth).', effect: { targets: [], steps: [{ do: 'exile', what: { ref: 'it' } }] } }, ctx: { you, self: n, it: [n], map: {} } }); return;
+      }
+      case 'embalm': { const d = this.obj(ctx.stackId)?.srcDef; if (!d) return; const e = st.how === 'eternalize'; yield* this.makeTokens(you, { ...d, cost: '', colors: [e ? 'B' : 'W'], subtypes: [...new Set([...d.subtypes, 'Zombie'])], ...(e ? { power: 4, toughness: 4, abilities: d.abilities.filter(a => !(a.cda && a.mods?.some(m => m.layer === '7a'))) } : {}) }, 1, {}); return; } // 702.128, 702.129
+      case 'encore': { // 702.141a: one for each opponent, and it must attack that opponent
+        const d = this.obj(ctx.stackId)?.srcDef, made = []; if (!d) return; for (const p of this.opponents(you)) for (const id of yield* this.makeTokens(you, d, 1, {})) { made.push(id); this.obj(id).mustAttack = { player: p, turn: s.turn }; }
+        if (!made.length) return; this.addFx(you, ctx.self, made, [{ layer: 6, add: keyword('haste') }], null);
+        s.delayed.push({ at: 'end', made: `${s.turn}/${s.step}`, controller: you, source: ctx.self, name: d.name, ch: ctx.src, ability: { text: 'At the beginning of the next end step, sacrifice those tokens.', effect: { targets: [], steps: [{ do: 'sacrificeIt', what: { ref: 'it' } }] } }, ctx: { you, self: ctx.self, it: made, map: {} } }); return;
+      }
       case 'suspendTick': return yield* this.suspendTick(st, ctx);
       case 'rulesFor': for (const r of st.rules) s.rulesFor.push({ ...r, you, source: ctx.self, name: ctx.src?.name || 'An effect', until: st.until }); this.dirty(); return;
       case 'adNauseam': while (top() != null) {
@@ -86,7 +111,7 @@ export const specialMethods = {
       } return;
       case 'consultation': {
         const name = yield* this.nameCard(you, 'Choose a card name'); const six = me.library.slice(0, 6); if (six.length) yield* this.moveAll(six.map(id => ({ id, to: 'exile' })));
-        while (top() != null) { const id = top(), n = this.name(id); this.log(`${me.name} reveals ${n}.`); if (n === name) { yield* this.moveAll([{ id, to: 'hand' }]); return; } yield* this.moveAll([{ id, to: 'exile', silent: true }]); }
+        while (top() != null) { const id = top(), n = this.name(id); this.log(`${me.name} reveals ${n}.`); if (this.named(id, name)) { yield* this.moveAll([{ id, to: 'hand' }]); return; } yield* this.moveAll([{ id, to: 'exile', silent: true }]); }
         this.log(`${me.name}'s library is empty: every card is exiled.`); return;
       }
       case 'taintedPact': { const seen = new Set(); while (top() != null) { const n = this.name(top()), same = seen.has(n); seen.add(n); const m = yield* this.moveAll([{ id: top(), to: 'exile' }]), id = Object.values(m)[0]; if (same) { this.log(`A second ${n}: the process stops.`); return; } if (id != null && (yield* this.yes(you, `Put ${n} into your hand?`, { cards: [id] }))) { yield* this.moveAll([{ id, to: 'hand' }]); return; } } return; }
@@ -108,7 +133,7 @@ export const specialMethods = {
         if (hit && !this.whyNotCast(who, hit, 0, { free: true }) && (yield* this.yes(who, `Cast ${this.name(hit)} without paying its mana cost?`, { cards: [hit] }))) yield* this.cast(who, hit, { free: true });
         const rest = seen.filter(i => this.obj(i)?.zone === 'exile'); this.shuffleList(rest); for (const i of rest) this.relocate(i, 'library'); return;
       }
-      case 'hiveMind': { const id = ctx.it?.[0]; if (this.obj(id)?.zone !== 'stack') return; const caster = ctx.that; for (const p of this.order()) if (p !== caster) yield* this.copySpell(id, p); return; }
+      case 'hiveMind': { const id = ctx.it?.[0]; if (!this.spellOf(id)) return; const caster = ctx.that; for (const p of this.order()) if (p !== caster) yield* this.copySpell(id, p); return; }
       case 'livingEnd': {
         const all = this.order().flatMap(p => this.player(p).graveyard.filter(i => this.ch(i).types.includes('creature')).map(id => ({ id, p }))); const m = all.length ? yield* this.moveAll(all.map(x => ({ id: x.id, to: 'exile' }))) : {};
         const die = this.permanents(C, ctx); if (die.length) yield* this.moveAll(die.map(c => ({ id: c.id, to: 'graveyard', cause: 'sacrifice' })));
@@ -139,17 +164,18 @@ export const specialMethods = {
       case 'exileThat': yield* this.moveAll(this.objsOf({ ref: 'it' }, ctx).filter(i => this.obj(i).zone === 'graveyard').map(id => ({ id, to: 'exile' }))); return;
       case 'necro': { if (top() == null) return; const m = yield* this.moveAll([{ id: top(), to: 'exile', faceDown: true, silent: true }]), n = Object.values(m)[0]; this.log(`${me.name} exiles the top card face down.`); s.delayed.push({ at: 'end', your: true, made: `${s.turn}/${s.step}`, controller: you, source: ctx.self, name: ctx.src?.name || '', ch: ctx.src, ability: { text: 'Put that card into your hand.', effect: { targets: [], steps: [{ do: 'toHand', what: { ref: 'it' } }] } }, ctx: { you, self: ctx.self, it: [n], map: {} } }); return; }
       case 'drain': { const id = ctx.targets[0][0], n = this.ch(id)?.mv ?? 0; yield* this.counterIt(id); s.delayed.push({ at: 'main', your: true, made: `${s.turn}/${s.step}`, controller: you, source: ctx.self, name: ctx.src?.name || '', ch: ctx.src, ability: { text: `Add {C} equal to that spell's mana value (${n}).`, effect: { targets: [], steps: [{ do: 'mana', each: 'C', amount: n }] } }, ctx: { you, self: ctx.self, it: [], map: {} } }); return; }
-      case 'therapy': { const name = yield* this.nameCard(you, 'Choose a nonland card name'), p = +String(ctx.targets[0][0]).slice(1), h = this.player(p).hand; this.log(`${this.player(p).name} reveals ${h.map(i => this.name(i)).join(', ') || 'an empty hand'}.`); yield* this.discard(p, h.filter(i => this.name(i) === name)); return; }
+      case 'therapy': { const name = yield* this.nameCard(you, 'Choose a nonland card name'), p = +String(ctx.targets[0][0]).slice(1), h = this.player(p).hand; this.log(`${this.player(p).name} reveals ${h.map(i => this.name(i)).join(', ') || 'an empty hand'}.`); yield* this.discard(p, h.filter(i => this.named(i, name))); return; }
       case 'lichPay': { const n = ctx.n || 0, l = this.permanents(null, ctx).filter(c => c.controller === you && !c.token); if (l.length < n) { this.lose(you, `can't sacrifice ${n} nontoken permanents`); return; } if (n) yield* this.sacrificeThese(you, yield* this.choose(you, 'sacrifice', `Sacrifice ${n} nontoken permanent${n > 1 ? 's' : ''}`, l.map(c => this.opt(c.id)), { min: n, max: n })); return; }
       case 'lifeBecomes': if (ctx.that != null) yield* this.setLife(ctx.that, st.n); return;
       case 'returnLinked': { const ids = (s.linked[ctx.self] || []).filter(i => this.obj(i)?.zone === 'exile'); delete s.linked[ctx.self]; if (ids.length) yield* this.moveAll(ids.map(id => ({ id, to: st.to || 'battlefield', controller: st.under === 'you' ? you : this.obj(id).owner, tapped: st.tapped })), ctx); return; }
       case 'gainAbility': { const ids = this.objsOf(st.what, ctx).filter(i => this.obj(i).zone === 'battlefield'); if (ids.length) this.addFx(you, ctx.self, ids, st.mods, st.eot ? 'eot' : null); return; }
       case 'unlessPay': {
         const c = st.cost, need = c.mana ? readCost(c.mana, 0) : null, can = (!need || this.canPay(you, need)) && !this.whyNotPayOther(you, ctx.self, c) && (typeof c.life !== 'number' || me.life >= c.life);
-        if (can && (yield* this.yes(you, `${st.text}?`, { source: ctx.self }))) { if ((!need || (yield* this.payMana(you, need, st.text))) && (yield* this.payOther(you, ctx.self, c, {}))) return; }
+        if (can && (yield* this.yes(you, `${st.text}?`, { source: ctx.self, step: st, ctx }))) { if ((!need || (yield* this.payMana(you, need, st.text))) && (yield* this.payOther(you, ctx.self, c, {}))) return; }
         return yield* this.steps(st.steps, ctx);
       }
     }
+    if (this[st.fn]) return yield* this[st.fn](st, ctx);
     throw new Error('No code for ' + st.fn);
   },
 };

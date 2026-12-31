@@ -4,6 +4,7 @@ import { card } from '../tools/cards.mjs';
 /**
  * table([{name, field:[names], hand, graveyard, library, life, commanders}], {step, active})
  * Cards on the field are put there before the game starts, so they aren't summoning sick for the first player.
+ * 'Pacifism > Grizzly Bears' on a field puts the Aura or Equipment on that creature.
  */
 export function table(players, { active = 0, step = 'main1', format, seed = 7, sick = false, order } = {}) {
   const g = new Game({
@@ -14,10 +15,12 @@ export function table(players, { active = 0, step = 'main1', format, seed = 7, s
         for (const n of p.hand || []) g.newCard(card(n), i, 'hand');
         for (const n of p.graveyard || []) g.newCard(card(n), i, 'graveyard');
       });
-      for (const [i, n] of order || players.flatMap((p, i) => (p.field || []).map(n => [i, n]))) {
-        const id = g.newCard(card(n), i, 'battlefield'), o = g.obj(id); o.since = sick ? 1e6 : -2;
-        if (o.def.loyalty) o.counters.loyalty = o.def.loyalty;
+      const on = [];
+      for (const [i, whole] of order || players.flatMap((p, i) => (p.field || []).map(n => [i, n]))) {
+        const [n, host] = whole.split(' > '), id = g.newCard(card(n), i, 'battlefield'), o = g.obj(id); o.since = sick ? 1e6 : -2;
+        if (o.def.loyalty) o.counters.loyalty = o.def.loyalty; if (host) on.push([o, host]);
       }
+      for (const [o, host] of on) o.attachedTo = g.s.zones.battlefield.find(i => g.obj(i).def.name === host);
     },
   });
   /** With a single legal target and no answer given, that's the one. */
@@ -34,6 +37,9 @@ export function table(players, { active = 0, step = 'main1', format, seed = 7, s
     can(key) { return g.decision.actions.some(a => a.key === key); },
     /** cast "Name", answering the questions that follow in turn: names, 'p1', numbers, 'yes', or whole answers */
     cast(name, ...ans) { const o = g.obj(t.id(name)); const face = o ? 0 : 0; g.answer({ do: `cast:${idIn(name, ['hand', 'command', 'graveyard', 'exile'])}${face ? ':' + face : ''}` }); return one(ans).say(...ans); },
+    /** cast it another way: 'facedown', 'fuse', 'escape' ... ; and special actions: 'up', 'door', 'plot', 'foretell' */
+    castAs(name, alt, ...ans) { g.answer({ do: `cast:${idIn(name, ['hand', 'command', 'graveyard', 'exile'])}${ans[0]?.face || alt ? ':' + (ans[0]?.face ?? 0) : ''}${alt ? ':' + alt : ''}` }); if (ans[0]?.face !== undefined) ans.shift(); return one(ans).say(...ans); },
+    special(kind, name, k, ...ans) { g.answer({ do: `${kind}:${typeof name === 'number' ? name : t.id(name)}${k !== undefined ? ':' + k : ''}` }); return t.say(...ans); },
     play(name) { g.answer({ do: `play:${idIn(name, ['hand'])}` }); return t; },
     use(name, i = 0, ...ans) { const id = typeof name === 'number' ? name : t.id(name), c = g.ch(id), list = c.abilities.map((a, k) => [a, k]).filter(x => x[0].kind === 'activated'); g.answer({ do: `act:${id}:${list[i][1]}` }); return one(ans).say(...ans); },
     say(...ans) {
