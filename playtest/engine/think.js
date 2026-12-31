@@ -273,7 +273,7 @@ export class Mind {
   changeInCombat(mods, ctx) {
     const s = this.g.s; for (const k in mods) (ctx.mods ||= {})[k] = mods[k]; const a = this.now(); let v = 0;
     if (a) v = this.combatValue(this.now(mods), ctx.eye) - this.combatValue(a, ctx.eye);
-    else if (s.active === this.me && ctx.you === this.me && ['main1', 'beginCombat'].includes(s.step) && !this.planning) { this.planning = true; try { this.calm ||= this.planAttack({ budget: 5000 }); v = this.planAttack({ mods, budget: 5000 }).value - this.calm.value; } finally { this.planning = false; } if (v > 0 && v < 100) v *= .6; }
+    else if (s.active === this.me && ctx.you === this.me && ['main1', 'beginCombat'].includes(s.step) && !this.planning && (this.plans = (this.plans || 0) + 1) < 6) { this.planning = true; try { this.calm ||= this.planAttack({ budget: 4000 }); v = this.planAttack({ mods, budget: 4000 }).value - this.calm.value; } finally { this.planning = false; } if (v > 0 && v < 100) v *= .6; }
     for (const k in mods) if (mods[k].t > 0 && this.shot(+k)) { const c = this.g.ch(+k), o = this.g.obj(+k), h = this.shot(+k); if (h >= c.toughness - o.damage && h < c.toughness - o.damage + mods[k].t) v += this.side(c.controller, ctx) * this.worth(c); }
     return v;
   }

@@ -3,7 +3,7 @@
 import { Mind, isPlayer, num, sum, permanent, hurt } from './think.js';
 import { symbols, manaValue } from './oracle.js';
 const notes = new WeakMap(); // what was already tried this turn, so that nothing free goes on forever
-const noted = g => { let n = notes.get(g); if (!n || n.turn !== g.s.turn) notes.set(g, n = { turn: g.s.turn, step: null, tried: new Map(), here: new Map() }); if (n.step !== g.s.step) { n.step = g.s.step; n.here = new Map(); } return n; };
+const noted = g => { let n = notes.get(g); if (!n || n.turn !== g.s.turn) notes.set(g, n = { turn: g.s.turn, step: null, tried: new Map(), here: new Map(), total: 0 }); if (n.step !== g.s.step) { n.step = g.s.step; n.here = new Map(); } return n; };
 const TEAM = ['main1', 'main2'];
 
 export function smartAnswer(g) {
@@ -44,7 +44,7 @@ function play(g, q, m) {
   const s = g.s, me = q.player, n = noted(g), pass = { do: 'pass' }, top = s.zones.stack.length ? g.obj(s.zones.stack.at(-1)) : null, mine = s.active === me;
   if (top?.controller === me) return pass; // let it happen
   const acts = q.actions.filter(a => ['play', 'cast', 'activate'].includes(a.type) && (n.tried.get(a.key) || 0) < (a.type === 'activate' && a.cost !== '' ? 6 : 2)); if (!acts.length) return pass;
-  const doIt = a => { n.tried.set(a.key, (n.tried.get(a.key) || 0) + 1); return { do: a.key }; };
+  if (n.total > 150) return pass; const doIt = a => { n.total++; n.tried.set(a.key, (n.tried.get(a.key) || 0) + 1); return { do: a.key }; };
   if (top) { const r = rated(g, m, acts.filter(a => a.type !== 'play'), { answer: true }).filter(x => x.net > 0).sort((a, b) => b.net - a.net)[0]; return r ? doIt(r.a) : pass; }
   const main = mine && TEAM.includes(s.step), fight = s.step === 'blockers', before = !mine && s.step === 'attackers', late = !mine && s.step === 'end' && g.next(s.active) === me;
   if (!main && !fight && !before && !late && !(mine && s.step === 'beginCombat')) return pass;
@@ -67,9 +67,11 @@ function rated(g, m, acts, when) {
   const out = []; for (const a of acts) { let r = null; try { r = a.key.startsWith('act:') ? rateAbility(g, m, a, when) : a.key.startsWith('susp:') ? when.main ? { net: .8, mana: 1, now: true } : null : rateSpell(g, m, a, when); } catch { /* can't judge it: leave it */ } if (r) out.push({ a, ...r }); } return out;
 }
 const size = cost => sum(symbols(cost).map(y => /^\d+$/.test(y) ? +y : /^[XYZ]$/.test(y) ? 0 : 1));
-function moment(steps, m, c) { // may this effect wait for a better moment?
+function moment(steps) { // may this effect wait for a better moment?
   const has = (...k) => steps.some(st => k.includes(st.do) || st.steps?.some(x => k.includes(x.do))); return { boost: has('pump', 'fog', 'regenerate', 'removeFromCombat'), counter: has('counter') || steps.some(st => ['drain', 'fork'].includes(st.fn)), slow: has('draw', 'scry', 'surveil', 'search', 'token', 'gainLife', 'mill', 'untap', 'loseLife', 'discard', 'toHand'), kill: has('damage', 'damageDivided', 'destroy', 'exile', 'fight', 'exileUntil', 'toLibrary', 'control', 'tap', 'toHand', 'sacrifice') };
 }
+/** Only good in the middle of a fight. */
+const waits = e => { const k = moment(e.modes ? e.modes.flatMap(x => x.steps) : e.steps); return k.boost && !k.kill && !k.slow; };
 function rateSpell(g, m, a, when) {
   const me = m.me, [, id, face, alt] = a.key.split(':'), o = g.obj(+id), def = (o.defs || [o.def])[+(face || 0)], mana = size(a.cost), src = g.ch(o.id), instant = def.types.includes('instant') || def.abilities.some(x => x.k === 'flash') || !!g.flashFor(me, def), spell = def.abilities.find(x => x.kind === 'spell');
   const have = g.player(me).mana.length + g.manaSources(me).length, xs = symbols(a.cost).filter(y => y === 'X').length, x = xs ? Math.floor((have - mana) / xs) : 0, full = g.player(me).hand.length >= 7; let extra = 0;
@@ -88,7 +90,8 @@ function rateSpell(g, m, a, when) {
   }
   if (!spell?.effect || spell.unknown) return null; // it would have to be done by hand
   if (def.abilities.some(b => b.unknown)) extra += 1; if (xs && !x) return null;
-  const b = best(g, m, spell.effect, { you: me, self: +id, src, x }, { source: +id, id: +id, def, zone: 'stack', x }); if (!b) return null; const k = moment(b.steps, m), price = k.boost ? 1.1 : k.counter ? 3 + (g.manaSources(me).length > 6 ? -.5 : 0) + .15 * mana : k.kill ? 1.1 + .42 * mana : .5 + .2 * mana, net = b.score - extra - (full ? price * .4 : price) - (o.zone === 'hand' ? 0 : -1);
+  if (instant && !when.fight && !when.answer && waits(spell.effect)) return when.main ? { net: .8, mana, now: false } : null; // a boost is best after blocks
+  const b = best(g, m, spell.effect, { you: me, self: +id, src, x }, { source: +id, id: +id, def, zone: 'stack', x }); if (!b) return null; const k = moment(b.steps), price = k.boost ? 1.1 : k.counter ? 3 + (g.manaSources(me).length > 6 ? -.5 : 0) + .15 * mana : k.kill ? 1.1 + .42 * mana : .5 + .2 * mana, net = b.score - extra - (full ? price * .4 : price) - (o.zone === 'hand' ? 0 : -1);
   if (when.answer) return instant && (k.counter || k.boost) ? { net, mana, now: true } : null; if (k.counter) return null;
   if (instant) { const combat = when.fight || when.before; if (k.boost && !k.kill) return combat && when.fight || b.score > 90 ? { net, mana, now: true } : when.main ? { net: .8, mana, now: false } : null; if (combat) return k.kill || k.boost ? { net, mana, now: true } : null; if (when.late) return { net: net + .3, mana, now: true }; return when.main ? { net, mana, now: k.kill && !k.slow || k.kill && when.first || b.score > 90 || full || g.s.turn < 0 || k.slow && !when.first && !g.opponents(me).length } : null; }
   return when.main ? { net, mana, now: true, early: k.kill || k.boost ? 2 : 1 } : null;
@@ -100,7 +103,7 @@ function best(g, m, effect, ctx, o) {
 }
 function attachBest(g, m, card, me) { const en = card.abilities.find(a => a.kind === 'enchant'), e = g.castEffect(card); if (!en || !e) return null; const c = g.candidates(me, e.targets[0], { source: card.id, id: card.id, def: card, zone: 'stack' }); return c.length ? Math.max(...c.map(k => isPlayer(k) || g.obj(k).zone === 'battlefield' ? m.attached(card, k, { you: me, self: card.id, eye: me }) : m.worth(g.ch(k)) * .9)) : null; }
 /** Is there an attack to make first? */
-function attacking(g, m) { m.calm ||= m.planAttack({ budget: 5000 }); return Object.keys(m.calm.attacks).length > 0; }
+function attacking(g, m) { m.calm ||= m.planAttack({ budget: 4000 }); return Object.keys(m.calm.attacks).length > 0; }
 /** What the parts of a cost that aren't mana are worth. */
 function otherCost(g, m, id, c, tapFree) {
   if (!c) return 0; const me = m.me, p = g.player(me), o = g.obj(id), v = g.ch(id); let n = 0; const cheap = (l, k) => sum(l.sort((a, b) => a - b).slice(0, k));
@@ -112,8 +115,9 @@ function otherCost(g, m, id, c, tapFree) {
 function rateAbility(g, m, a, when) {
   const [, id, i] = a.key.split(':'), me = m.me, o = g.obj(+id), c = g.ch(+id), ab = (o.zone === 'battlefield' ? c : o.def).abilities[+i]; if (!ab?.effect || ab.unknown || !ab.cost) return null;
   const mana = size(ab.cost.mana), have = g.player(me).mana.length + g.manaSources(me, ab.cost.tap ? +id : null).length, xs = symbols(ab.cost.mana).filter(y => y === 'X').length, x = xs ? Math.floor((have - mana) / xs) : ab.cost.loyaltyX ? o.counters.loyalty - 1 : undefined; if (xs && !x) return null;
-  const free = when.late || when.main && !when.first || when.fight && !m.now()?.some(f => f.a.id === +id || f.bs.some(b => b.id === +id)); const b = best(g, m, ab.effect, { you: me, self: +id, src: c, x }, { kind: 'ability', source: +id, ch: c, x, ctx: {} }); if (!b) return null;
-  const k = moment(b.steps, m), again = noted(g).tried.get(a.key) || 0, net = b.score - otherCost(g, m, +id, ab.cost, free) - .08 * mana - .1 - again * .1; if (net <= (mana || ab.cost.tap || ab.loyalty || ab.cost.sacSelf ? 0 : .25)) return null;
+  const free = when.late || when.main && !when.first || when.fight && !m.now()?.some(f => f.a.id === +id || f.bs.some(b => b.id === +id));
+  if (!ab.sorcery && !when.fight && !when.answer && waits(ab.effect)) return null; const b = best(g, m, ab.effect, { you: me, self: +id, src: c, x }, { kind: 'ability', source: +id, ch: c, x, ctx: {} }); if (!b) return null;
+  const k = moment(b.steps), again = noted(g).tried.get(a.key) || 0, net = b.score - otherCost(g, m, +id, ab.cost, free) - .08 * mana - .1 - again * .1; if (net <= (mana || ab.cost.tap || ab.loyalty || ab.cost.sacSelf ? 0 : .25)) return null;
   if (when.answer) return k.counter || k.boost ? { net, mana, now: true } : null; if (k.counter) return null; if (k.boost && !ab.sorcery) return when.fight || b.score > 90 ? { net, mana, now: true } : null;
   if (ab.sorcery || ab.equip || ab.crew || b.steps.some(st => st.do === 'become')) return when.main && (when.first || !ab.equip && !ab.crew) ? { net: net * (ab.loyalty ? 3 : 1), mana, now: true, early: ab.equip ? 0 : 1 } : null;
   if (o.zone === 'battlefield' && c.types.includes('land') && ab.cost.sacSelf) return when.main ? { net: net + 1, mana, now: true, early: 3 } : null;
