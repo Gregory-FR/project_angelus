@@ -49,6 +49,7 @@ didn't learn from. Tests: `python3 -m unittest discover -s video/tests`.
 
 - When a bar says who gains or loses life and a `life` line changes that total at the same moment, a light flies from the bar to the number: green for gaining, red for losing.
 - `0:40 | zoom | 1.4 bottom left for 5s` moves the camera closer to the film: it glides in, creeps on while it holds, and glides out. Life totals, cards and bars don't move.
+- `0:14 | look | Ben for 2s` points at a player: everybody else's part of the table gets darker for a moment. `Ben and Dee` works too.
 - With `x4 over 2s`, the words count along with the number: "loses 1 life", "loses 2 life" and so on.
 - `sounds: yes` at the top of the script adds small sounds made by the tool itself (`effects.py`): a bell that climbs with every gain, a thump for a loss, a breath as a bar slides in.
   They follow how loud the voice is and step back while somebody talks.

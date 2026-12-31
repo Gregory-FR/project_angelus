@@ -56,7 +56,7 @@ def art(name, crop=False):
 
 def plan(s, info):
     """Where and when every picture is, in fractions of the screen. One entry for each copy."""
-    show = [c for c in s["cues"] if not c["do"].get("skip") and not c["do"].get("life") and not c["do"].get("bar") and not c["do"].get("zoom")]; W, H = size(s, info); out = []
+    show = [c for c in s["cues"] if not c["do"].get("skip") and not c["do"].get("life") and not c["do"].get("bar") and not c["do"].get("zoom") and not c["do"].get("look")]; W, H = size(s, info); out = []
     for c in show:
         d = {**s["usual"], **{k: v for k, v in c["do"].items() if k != "show"}}
         if "until" in c["do"] : d.pop("long", None)
@@ -132,6 +132,14 @@ def game(s, info, W2, H2):
     return out, tuple(round(v * f / 2) * 2 for v, f in ((fx, k), (fy, ky), (fw, k), (fh, ky)))
 
 
+def shade(seats, many, out):
+    """A picture that is dark everywhere but where these players sit. It's tiny: made bigger, its edges turn soft."""
+    import struct, zlib
+    box = {1: [(0, 0, 1, 1)], 2: [(0, 0, 1, .5), (0, .5, 1, 1)], 3: [(0, 0, .5, .5), (.5, 0, 1, .5), (0, .5, 1, 1)], 4: [(0, 0, .5, .5), (.5, 0, 1, .5), (0, .5, .5, 1), (.5, .5, 1, 1)]}[many]; W, H = 64, 36
+    rows = b"".join(b"\0" + b"".join(bytes((6, 9, 11, 0 if any(a <= (x + .5) / W < c and b <= (y + .5) / H < d for a, b, c, d in (box[i] for i in seats)) else 150)) for x in range(W)) for y in range(H))
+    part = lambda k, d: struct.pack(">I", len(d)) + k + d + struct.pack(">I", zlib.crc32(k + d)); open(out, "wb").write(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", W, H, 8, 6, 0, 0, 0)) + part(b"IDAT", zlib.compress(rows)) + part(b"IEND", b"")); return out
+
+
 def camera(s, fps):
     """The zooms as one filter: glides in, keeps creeping closer while it holds, and glides out. Only the film moves, not what lies over it."""
     l = [(c["time"], *c["do"]["zoom"]) for c in s["cues"] if c["do"].get("zoom")]; z, px, py = "1", "0", "0"
@@ -153,10 +161,16 @@ def make(s, out, height=None, fps=None, test=False):
     """Renders. height: how high the picture is (small for tests)."""
     info = probe(s["head"]["video"]); W, H = size(s, info); k = (height or H) / H; W2, H2 = round(W * k / 2) * 2, round(H * k / 2) * 2; fps = fps or min(60, info.get("fps", 30)); framed, (FX, FY, FW, FH) = game(s, info, W2, H2); items = plan(s, info); src = s["head"]["video"]; stand = set()
     args = ["-i", src]; g = []; bg = s["head"].get("background")
-    if info["video"]: g.append(f"[0:v:0]fps={fps:.5g},scale={FW}:{FH}:force_original_aspect_ratio=increase,crop={FW}:{FH},setsar=1,format=yuv420p" + camera(s, fps) + (f",pad={W2}:{H2}:{FX}:{FY}:color=0x14171a" if (FW, FH) != (W2, H2) else "") + "[b0]")
+    keep = tempfile.TemporaryDirectory(); tmp = keep.name; looks = [c for c in s["cues"] if c["do"].get("look") and c["time"] < info["long"]] if info["video"] else []
+    if info["video"]:
+        now = "film"; g.append(f"[0:v:0]fps={fps:.5g},scale={FW}:{FH}:force_original_aspect_ratio=increase,crop={FW}:{FH},setsar=1,format=yuv420p[film]")
+        for i, c in enumerate(looks):  # everybody else a little darker
+            seats, long = c["do"]["look"]; a = c["time"]; long = min(long, info["long"] - a, looks[i + 1]["time"] + .3 - a if i + 1 < len(looks) else 1e9); args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long:.3f}", "-i", shade(seats, len(script.players(s["head"])), os.path.join(tmp, f"look{i}.png"))]
+            g.append(f"[{i + 1}:v]format=rgba,scale={FW}:{FH}:flags=bicubic,fade=t=in:st=0:d=0.3:alpha=1,fade=t=out:st={max(0, long - .35):.3f}:d=0.35:alpha=1,setpts=PTS+{a:.3f}/TB[k{i}]"); g.append(f"[{now}][k{i}]overlay=eof_action=pass:enable='between(t,{a:.3f},{a + long:.3f})'[l{i}]"); now = f"l{i}"
+        g.append(f"[{now}]null" + camera(s, fps) + (f",pad={W2}:{H2}:{FX}:{FY}:color=0x14171a" if (FW, FH) != (W2, H2) else "") + "[b0]")
     elif bg and os.path.exists(bg): args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{info['long']:.3f}", "-i", bg]; g.append(f"[1:v]scale={W2}:{H2}:force_original_aspect_ratio=increase,crop={W2}:{H2},setsar=1,format=yuv420p[b0]")
     else: g.append(f"color=c=0x0f3d47:s={W2}x{H2}:r={fps:.5g}:d={info['long']:.3f},format=yuv420p[b0]")
-    n = 1 + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"; keep = tempfile.TemporaryDirectory(); tmp = keep.name
+    n = 1 + len(looks) + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"
     for i, o in enumerate(framed):  # life totals and bars
         a, long = o["from"], o["to"] - o["from"]; lbl = f"g{i}"; args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long + .3:.3f}", "-i", o["pic"]]; f = f"[{n}:v]format=rgba"; n += 1; stand |= {o["stand"]} - {None} if o.get("stand") else set()
         if o["move"] in ("bump", "badge"): z = f"(1+{.22 if o['move'] == 'bump' else .5}*sin(PI*min(1,t/{.45 if o['move'] == 'bump' else .3})))"; f += f",scale=w='2*trunc(iw*{z}/2)':h='2*trunc(ih*{z}/2)':eval=frame"
@@ -198,7 +212,7 @@ def stills(s, video, out, most=24):
     seen = {}; info = probe(video)
     for o in plan(s, probe(s["head"]["video"])): seen[o["line"]] = max(seen.get(o["line"], 0), min(o["from"] + .75, (o["from"] + o["to"]) / 2))
     for c in s["cues"]:
-        if c["do"].get("bar") and not c["do"].get("skip"): seen[c["line"]] = c["time"] + 1
+        if (c["do"].get("bar") or c["do"].get("look")) and not c["do"].get("skip"): seen[c["line"]] = c["time"] + 1
     ts = sorted(set(round(min(t, info["long"] - .1), 2) for t in seen.values()))[:most]
     if not ts: return 0
     cols = min(4, len(ts)) if info["w"] > info["h"] else min(8, len(ts)); args, g = [], []

@@ -104,6 +104,29 @@ def zooms(film):
     return [(t, f"{k:g} at {x}% {y}% for {long:.1f}s") for t, k, x, y, long in l if long > 1.5]
 
 
+def looks(film, busy=()):
+    """Points at the player a sentence is about, while nothing else happens. The teller is the first player: 'I have no creatures'. busy: [(from, to)] when the eye is needed elsewhere."""
+    P, F, out = film["players"], film["frames"], []; busy = [*busy, *((g["t"] - .4, g["t"] + 1.6) for g in F[1:])]
+    for l in film.get("lines", []):
+        now = []; per = (l["to"] - l["from"]) / max(1, len(l["text"]))
+        for m in re.finditer(r"[^.!?]+[.!?]*", l["text"]):
+            words = m[0].split(); first = [w.strip(",.!?").removesuffix("'s") for w in words[:3]]; who = next((P.index(w) for w in first if w in P), 0 if re.match(r"I (have|am|control|only have|got) ", m[0].strip()) else None); a, b = l["from"] + m.start() * per, l["from"] + m.end() * per
+            if who is None and now and now[-1][0] is not None and len(words) < 8 and (not first or first[0] in ("That", "He", "She", "They", "Twenty", "Thirty") or len(words) < 3): who = now[-1][0]  # still about the same one
+            if now and now[-1][0] == who: now[-1][2] = b
+            else: now.append([who, a, b])
+        for who, a, b in now:
+            free = max((x for x in cut(a, max(b, a + 1.6), busy)), key=lambda x: x[1] - x[0], default=(0, 0))
+            if who is not None and free[1] - free[0] > 1.1: out.append((free[0], f"{P[who]} for {min(5, free[1] - free[0]):.1f}s"))
+    return out
+
+
+def cut(a, b, busy):
+    """What is left of the time from a to b"""
+    l = [(a, b)]
+    for x, y in busy: l = [p for u, v in l for p in ((u, min(v, x)), (max(u, y), v)) if p[1] > p[0]]
+    return l
+
+
 if __name__ == "__main__":
     film = json.loads(pathlib.Path(sys.argv[1]).read_text()); video, out = sys.argv[2:4]; deck = sorted({c["name"] for f in film["frames"] for c in f["cards"] if not c["token"]} | {s["name"] for f in film["frames"] for s in f["stack"]} | {g["name"] for f in film["frames"] for q in f["graves"] for g in q}); deck = [d for d in deck if cards.find(d) and cards.find(d) not in ("Forest", "Island", "Plains", "Swamp", "Mountain", "Wastes")]
     with tempfile.TemporaryDirectory() as d: wav = d + "/a.wav"; listen.audio(video, wav); who = "PocketSphinx"; heard = listen.sphinx(wav, deck)
@@ -124,6 +147,8 @@ if __name__ == "__main__":
             if name not in seen and not any(b[1] == name and abs(b[0] - t) < 5 for b in B): seen[name] = t; lines.append((t, f'{script.clock(t)} | {name} | pop right big for 3s | (from the story, not heard)'))
     for t, name, n, text, long, over, who in B: lines.append((t, f'{script.clock(t)} | {name} | bar {SEATS[len(film["players"])][who]}{f" x{n} over {over:.1f}s" if n > 1 else ""} text "{text}" for {long:.1f}s'))
     for t, words in zooms(film): lines.append((t, f'{script.clock(t)} | zoom | {words}'))
+    showing = [(t, t + 3) for t, l in lines if re.search(r"\| (pop|bar) ", l) and "| skip" not in l] + [(t, t + float(re.search(r"for ([\d.]+)s", w)[1])) for t, w in zooms(film)]
+    for t, words in looks(film, showing): lines.append((t, f"{script.clock(t)} | look | {words}"))
     for t, text in lives(film): lines.append((t, f"{script.clock(t)} | life | {text}"))
     F0 = film["frames"][0]; players = ", ".join(f"{film['players'][i]} {COLOURS[i]} {F0['life'][i]}" for i in ([1, 2, 0, 3] if len(film["players"]) == 4 else [1, 2, 0] if len(film["players"]) == 3 else [1, 0]))
     pathlib.Path(out).write_text(f"video: {os.path.relpath(video, pathlib.Path(out).parent)}\nframe: full\nsounds: yes\nplayers: {players}\napproved: no\n\n" + "\n".join(l for _, l in sorted(lines, key=lambda x: x[0])) + "\n"); print(out, len(cues), "names heard,", len(B), "bars")
