@@ -269,6 +269,7 @@ const CLAUSES = [
   R(/^search your library for (.+?), (?:reveal (?:it|that card), )?(?:then )?shuffle,? and put (?:it|that card) on top(?: of your library)?$/i, m => { const any = /^a card$/i.test(m[1]), f = any ? null : parseFilter(m[1]); return any || f ? [{ do: 'search', say: m[0].slice(7).split(',')[0], filter: f, any, amount: 1, to: 'top' }] : null; }),
   R(/^search your library for (.+?), reveal (?:it|that card|them|those cards), put (?:it|that card|them|those cards) into your hand, then shuffle$/i, m => { const f = parseFilter(m[1]); return f && [{ do: 'search', say: m[0].slice(7).split(',')[0], filter: f, amount: 1, to: 'hand', reveal: true }]; }),
   R(/^shuffle(?: your library)?$/i, () => [{ do: 'shuffle' }]),
+  R(/^each player may put an? (.+?) card from their hand onto the battlefield$/i, m => { const f = parseFilter(m[1] + ' card'); return f && [{ do: 'fromHands', filter: f }]; }),
   R(/^put (?:a|up to one) (.+?) cards? from your hand onto the battlefield( tapped)?$/i, m => { const f = parseFilter(m[1] + ' card'); return f && [{ do: 'fromHand', filter: f, tapped: !!m[2] }]; }),
   R(/^gain control of (.+?)( until end of turn| for as long as you control ~| for as long as ~ remains on the battlefield)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'control', what: r, eot: / until/i.test(m[2] || ''), whileSource: /as long/i.test(m[2] || '') }] : null; }),
   R(/^attach ~ to (.+)$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'attach', to: r }]; }),

@@ -17,6 +17,7 @@ let line = -1, last = '';
 function keep(note) { const f = snap(note); const k = key(f); if (k === last && !note?.did) return; last = k; frames.push({ line, ...f }); }
 // Each thing that resolves becomes one moment
 const answer = g.answer.bind(g);
+const dull = q => (story.order && q.what === 'orderTriggers' ? story.order(t, q) : q.options).slice(0, q.what === 'orderTriggers' ? q.options.length : q.min ?? 1).map(o => o.key); // the answer to a question that doesn't matter
 let open = null; // an ability that asked something while resolving
 g.answer = a => { const top = g.s.zones.stack.at(-1), o = top !== undefined && g.obj(top), was = o && { name: g.name(top), who: o.controller, card: o.kind === 'card', text: o.ability?.text || '' }, size = g.s.log.length; const r = answer(a); const done = g.s.log.slice(size).find(l => l.resolves !== undefined); if (done && was) open = was; if (open && g.decision && g.decision.kind !== 'priority' && !g.s.over) return r; keep(open ? { did: open } : {}); open = null; return r; };
 
@@ -26,7 +27,8 @@ t.step = (how, n = 999) => {
   while (guard++ < 3000 && g.decision && !g.s.over) {
     const q = g.decision, done = count() - start;
     if (q.kind === 'priority') { if (done >= n) break; if (!g.s.zones.stack.length && !(how === 'all' && g.s.combat)) break; g.answer({ do: 'pass' }); }
-    else if (q.kind === 'choose') { const yes = q.options.find(o => o.key === 'yes' || /^yes/i.test(o.label)), want = typeof story.target === 'function' ? story.target(t, q) : story.target, aim = want && q.options.find(o => o.key === want); g.answer({ pick: aim ? [aim.key] : yes ? [yes.key] : q.options.slice(0, Math.max(q.min ?? 1, /order/i.test(q.title) ? q.options.length : 0)).map(o => o.key) }); }
+    else if (q.what === 'orderTriggers') g.answer({ pick: dull(q) });
+    else if (q.kind === 'choose') { const yes = q.options.find(o => o.key === 'yes' || /^yes/i.test(o.label)), want = typeof story.target === 'function' ? story.target(t, q) : story.target, aim = want && q.options.find(o => o.key === want); g.answer({ pick: aim ? [aim.key] : yes ? [yes.key] : dull(q) }); }
     else if (q.kind === 'block') g.answer({ blocks: {} });
     else if (q.kind === 'attack') g.answer({ attacks: {} });
     else if (q.kind === 'name') g.answer({ name: story.name || 'Black Lotus' });
@@ -34,11 +36,15 @@ t.step = (how, n = 999) => {
   }
   return t;
 };
-t.endTurn = () => { const now = g.s.turn; let guard = 0; while (g.s.turn === now && guard++ < 300) { const q = g.decision; if (q.kind === 'priority') g.answer({ do: 'pass' }); else if (q.kind === 'attack') g.answer({ attacks: {} }); else if (q.kind === 'block') g.answer({ blocks: {} }); else g.answer({ pick: q.options.slice(0, q.min ?? 1).map(o => o.key) }); } return t; };
+t.endTurn = () => { const now = g.s.turn; let guard = 0; while (g.s.turn === now && guard++ < 300) { const q = g.decision; if (q.kind === 'priority') g.answer({ do: 'pass' }); else if (q.kind === 'attack') g.answer({ attacks: {} }); else if (q.kind === 'block') g.answer({ blocks: {} }); else g.answer({ pick: dull(q) }); } return t; };
 
 /** Goes on until a player draws from an empty library, or somebody loses */
-t.untilLoss = () => { let guard = 0; while (!g.s.over && !g.s.players.some(p => p.lost) && guard++ < 300 && g.decision) { const q = g.decision; g.answer(q.kind === 'priority' ? { do: 'pass' } : q.kind === 'attack' ? { attacks: {} } : q.kind === 'block' ? { blocks: {} } : { pick: q.options.slice(0, q.min ?? 1).map(o => o.key) }); } return t; };
+t.untilLoss = () => { let guard = 0; while (!g.s.over && !g.s.players.some(p => p.lost) && guard++ < 300 && g.decision) { const q = g.decision; g.answer(q.kind === 'priority' ? { do: 'pass' } : q.kind === 'attack' ? { attacks: {} } : q.kind === 'block' ? { blocks: {} } : { pick: dull(q) }); } return t; };
 
+/** One small step on, without a wish for anything */
+t.quiet = () => { const q = g.decision; g.answer(q.kind === 'priority' ? { do: 'pass' } : q.kind === 'attack' ? { attacks: {} } : q.kind === 'block' ? { blocks: {} } : { pick: dull(q) }); return t; };
+
+if (story.before) { story.before(t); frames.length = 0; last = ''; } // what happened before the film starts
 keep({});
 story.lines.forEach((l, i) => { line = i; if (l[2]) { try { l[2](t); } catch (e) { throw new Error(`Line ${i + 1} ("${l[1].slice(0, 40)}..."): ${e.message}`); } } });
 
