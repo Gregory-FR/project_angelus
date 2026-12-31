@@ -1,6 +1,6 @@
 // What every permanent looks like right now, worked out from the printed card through the layers (613).
 import { matches } from './filter.js';
-import { manaValue, BASIC_MANA, keyword, parseText } from './oracle.js';
+import { manaValue, BASIC_MANA, keyword, fullKeyword } from './oracle.js';
 
 const LAYERS = [1, 2, 4, 5, 6, '7a', '7b', '7c', '7d'];
 const CREATURE_ONLY = ch => ch.types.includes('creature') || ch.subtypes.includes('Vehicle') || ch.subtypes.includes('Spacecraft');
@@ -48,7 +48,8 @@ export function offField(game, o) {
   return ch;
 }
 
-export function computeField(game) {
+export function computeField(game, again = 0) {
+  let turned = false; // did anything change hands?
   const s = game.s, all = new Map();
   for (const id of s.zones.battlefield) { const o = s.objs[id]; if (!o.phased) all.set(id, finish(baseOf(o))); }
   for (const [id, ch] of all) { // attachments
@@ -61,7 +62,7 @@ export function computeField(game) {
   const ctxOf = e => ({ you: e.you, self: e.source, chosenType: s.objs[e.source]?.chosen?.type, chosenColor: s.objs[e.source]?.chosen?.color });
   const collect = view => {
     const list = [];
-    for (const f of s.fx) if (f.until !== 'source' || s.objs[f.source]?.zone === 'battlefield' && !s.objs[f.source].phased && s.objs[f.source].controller0 === f.you) list.push({ key: 'fx' + f.id, ts: f.ts, mods: f.mods, ids: f.ids, you: f.you, source: f.source, fixed: true });
+    for (const f of s.fx) if (f.until !== 'source' || s.objs[f.source]?.zone === 'battlefield' && !s.objs[f.source].phased && (!f.held || s.objs[f.source].controller0 === f.you)) list.push({ key: 'fx' + f.id, ts: f.ts, mods: f.mods, ids: f.ids, you: f.you, source: f.source, fixed: true });
     for (const id of s.zones.command) { const o = s.objs[id]; if (o.emblem) for (const a of o.def.abilities) if (a.kind === 'static' && !a.unknown) list.push({ key: `${id}/${a.text}/${a.mods.map(m => m.layer).join()}`, ts: o.ts, mods: a.mods, affects: a.affects, cond: a.cond, you: o.controller, source: id }); }
     for (const [id, ch] of view) for (let i = 0; i < ch.abilities.length; i++) {
       const a = ch.abilities[i];
@@ -102,11 +103,12 @@ export function computeField(game) {
       run(pick, layer, all, ids);
       done.add(pick.key);
     }
-    if (layer === 2) for (const [id, ch] of all) if (ch.controller !== s.objs[id].controller0) game.noteControl(id, ch.controller);
+    if (layer === 2) for (const [id, ch] of all) if (ch.controller !== s.objs[id].controller0) { game.noteControl(id, ch.controller); turned = true; }
     if (layer === 4) for (const [id, ch] of all) if (ch.types.includes('land')) { const add = ch.subtypes.filter(x => BASICS[x] && !ch.abilities.includes(BASICS[x])).map(x => BASICS[x]); if (add.length) all.set(id, { ...ch, abilities: [...ch.abilities, ...add] }); }
     if (layer === 4 || layer === 6) for (const ch of all.values()) finish(ch);
     if (layer === '7c') for (const [id, ch] of all) { const c = ch.counters, n = (c['+1/+1'] || 0) - (c['-1/-1'] || 0), q = (c['+1/+0'] || 0), z = (c['+0/+1'] || 0); if (n || q || z) all.set(id, { ...ch, power: (ch.power ?? 0) + n + q, toughness: (ch.toughness ?? 0) + n + z }); }
   }
+  if (turned && again < 5) return computeField(game, again + 1); // "for as long as you control" may have ended with it
   for (const e of collect(all).filter(e => e.mods.some(m => m.rule)).sort((a, b) => a.ts - b.ts)) { started.delete(e.key); run(e, 'rules', all, affectedBy(e, all)); }
   for (const [id, ch] of all) {
     finish(ch);
@@ -150,8 +152,8 @@ function change(game, ch, m, ctx, o) {
   if (m.addChosenColor && ctx.chosenColor) r.colors = [...new Set([...r.colors, ctx.chosenColor])];
   if (m.addColors) r.colors = [...new Set([...r.colors, ...m.addColors])];
   if (m.loseAll) { r.abilities = []; }
-  if (m.lose) r.abilities = r.abilities.filter(a => !(a.kind === 'keyword' && a.k === m.lose));
-  if (m.add) { r.abilities = [...r.abilities, { ...m.add, granted: true }]; if (m.add.k === 'changeling') r.allTypes = true; }
+  if (m.lose) r.abilities = r.abilities.filter(a => !(a.kind === 'keyword' && a.k === m.lose || a.from === m.lose));
+  if (m.add) { r.abilities = [...r.abilities, ...fullKeyword(m.add).map(a => ({ ...a, granted: true }))]; if (m.add.k === 'changeling') r.allTypes = true; }
   if (m.rule) r.abilities = [...r.abilities, { kind: 'rule', rule: m.rule, except: m.except, by: m.by, source: ctx.self, text: m.rule }];
   const n = v => game.num(v, { ...ctx });
   if (m.layer === '7a' || m.layer === '7b') { if (m.mvPT) { r.power = r.toughness = ch.mv; } else { if (m.p !== undefined) r.power = n(m.p); if (m.t !== undefined) r.toughness = n(m.t); } }

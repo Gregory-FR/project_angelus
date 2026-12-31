@@ -184,7 +184,7 @@ const DUR = '(?: until end of turn| this turn)';
 const PT = '([+-](?:\\d+|x))/([+-](?:\\d+|x))';
 const pt = v => /x/i.test(v) ? { x: true, neg: v[0] === '-' } : +v;
 const kwSplit = s => s.split(/\s*,\s*(?:and )?|\s+and\s+(?!from)/i).map(k => k.trim().toLowerCase()).filter(Boolean);
-const allKw = s => { const k = kwSplit(s); return k.every(x => new RegExp(`^${KW_LIST}$`, 'i').test(x)) ? k : null; };
+const allKw = s => { const k = kwSplit(s); return k.every(x => !NOT_YET.has(x.toLowerCase()) && new RegExp(`^${KW_LIST}$`, 'i').test(x)) ? k : null; };
 const R = (re, fn) => [re, fn];
 
 /** Every pattern matches a whole clause. A handler returns steps, or null when a part of it isn't understood. */
@@ -269,7 +269,7 @@ const CLAUSES = [
   R(/^search your library for (.+?), reveal (?:it|that card|them|those cards), put (?:it|that card|them|those cards) into your hand, then shuffle$/i, m => { const f = parseFilter(m[1]); return f && [{ do: 'search', say: m[0].slice(7).split(',')[0], filter: f, amount: 1, to: 'hand', reveal: true }]; }),
   R(/^shuffle(?: your library)?$/i, () => [{ do: 'shuffle' }]),
   R(/^put (?:a|up to one) (.+?) cards? from your hand onto the battlefield( tapped)?$/i, m => { const f = parseFilter(m[1] + ' card'); return f && [{ do: 'fromHand', filter: f, tapped: !!m[2] }]; }),
-  R(/^gain control of (.+?)( until end of turn| for as long as you control ~| for as long as ~ remains on the battlefield)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'control', what: r, eot: / until/i.test(m[2] || ''), whileSource: /as long/i.test(m[2] || '') }] : null; }),
+  R(/^gain control of (.+?)( until end of turn| for as long as you control ~| for as long as ~ remains on the battlefield)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'control', what: r, eot: / until/i.test(m[2] || ''), whileSource: /as long/i.test(m[2] || ''), held: /you control/i.test(m[2] || '') }] : null; }),
   R(/^attach ~ to (.+)$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'attach', to: r }]; }),
   R(/^transform (~|it)$/i, (m, p) => [{ do: 'transform', what: ref(m[1], p) }]),
   R(/^regenerate (.+)$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'regenerate', what: r }]; }),
@@ -777,6 +777,13 @@ const NOT_YET = new Set(['convoke', 'delve', 'banding', 'myriad', 'riot', 'decay
 function addKeyword(k, out, def) {
   k = k.trim(); out.push(NOT_YET.has(k.toLowerCase()) ? { ...keyword(k), unknown: true } : keyword(k));
   for (const [re, fn] of EXPAND) { const m = k.match(re); if (m) for (const l of fn(m).split(/\n(?!•)/)) { const a = ability(l, def, false); if (a) out.push(...[a].flat().map(x => ({ ...x, text: k, from: k.toLowerCase() }))); else out.push({ kind: 'static', text: k, unknown: true }); } }
+}
+/** A keyword that is given to something brings its longer text along: a creature that gains undying really comes back. */
+const FULL = new Map();
+export function fullKeyword(a) {
+  if (a.kind !== 'keyword') return [a];
+  if (!FULL.has(a.k)) { const out = []; addKeyword(a.k, out, { types: ['creature'], subtypes: [] }); if (/^protection from/.test(a.k)) out[0] = oddKeyword(a.text, {})?.[0] || out[0]; FULL.set(a.k, out); }
+  const [first, ...rest] = FULL.get(a.k); return [{ ...first, ...a }, ...rest];
 }
 function oddKeyword(line, def) {
   let m;

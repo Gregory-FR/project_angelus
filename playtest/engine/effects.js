@@ -1,7 +1,7 @@
 // Carries out what cards say: moving things, damage, life, counters, tokens, searching.
 // Every change first passes the replacement effects (614-616), then happens, then triggers are collected.
 import { matches } from './filter.js';
-import { makeDefs, tokenDef, parseText, cap, keyword } from './oracle.js';
+import { makeDefs, tokenDef, parseText, cap, keyword, fullKeyword } from './oracle.js';
 import { readCost } from './mana.js';
 const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.slice(1), pk = i => 'p' + i;
 const PERMANENT = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
@@ -271,7 +271,7 @@ export const effectMethods = {
   *makeTokens(you, def, n, { tapped, attacking, kw = [], ctx } = {}) {
     const field = this.field();
     for (const v of field.values()) if (v.controller === you) for (const a of v.abilities) if (a.kind === 'replacement' && a.r === 'tokens' && (!a.creature || def.types.includes('creature'))) n *= a.times;
-    if (kw.length) def = { ...def, abilities: [...def.abilities, ...kw.map(keyword)] };
+    if (kw.length) def = { ...def, abilities: [...def.abilities, ...kw.map(keyword).flatMap(fullKeyword)] };
     const ids = []; const before = field, ev = [];
     const plans = [];
     for (let k = 0; k < Math.min(n, 500); k++) {
@@ -288,7 +288,7 @@ export const effectMethods = {
   },
 
   // ---------- continuous effects that last ----------
-  addFx(you, source, ids, mods, until) { this.s.fx.push({ id: this.s.nextId++, ts: this.s.ts++, you, source, ids, mods, until }); this.dirty(); },
+  addFx(you, source, ids, mods, until, held) { this.s.fx.push({ id: this.s.nextId++, ts: this.s.ts++, you, source, ids, mods, until, held }); this.dirty(); },
 
   // ---------- what a reference means ----------
   objsOf(r, ctx) {
@@ -429,7 +429,7 @@ export const effectMethods = {
       case 'search': return yield* this.search(you, st, ctx);
       case 'shuffle': this.shuffleLibrary(you); return;
       case 'fromHand': { const o = this.player(you).hand.filter(i => matches({ ...st.filter, card: undefined }, this.ch(i), { you, self: ctx.self })); const r = yield* this.choose(you, 'fromHand', 'Put a card from your hand onto the battlefield?', o.map(i => this.opt(i)), { min: 0, max: 1 }); if (r.length) { const m = yield* this.moveAll(r.map(id => ({ id, to: 'battlefield', controller: you, tapped: st.tapped }))); ctx.it = Object.values(m); } return; }
-      case 'control': { const ids = field(); if (ids.length) { this.addFx(you, ctx.self, ids, [{ layer: 2, control: you }], st.eot ? 'eot' : st.whileSource ? 'source' : null); this.field(); for (const i of ids) this.log(`${this.player(you).name} gains control of ${this.name(i)}.`); } return; }
+      case 'control': { const ids = field(); if (ids.length) { this.addFx(you, ctx.self, ids, [{ layer: 2, control: you }], st.eot ? 'eot' : st.whileSource ? 'source' : null, st.held); this.field(); for (const i of ids) this.log(`${this.player(you).name} gains control of ${this.name(i)}.`); } return; }
       case 'attach': { const t = this.objsOf(st.to, ctx)[0]; if (t && this.obj(ctx.self)?.zone === 'battlefield') { const o = this.obj(ctx.self); if (o.attachedTo !== t) { o.attachedTo = t; o.ts = s.ts++; this.dirty(); this.log(`${this.name(ctx.self)} is attached to ${this.name(t)}.`); } } return; }
       case 'transform': for (const id of field()) { const o = this.obj(id); if (o.defs?.length > 1 && /transform|meld/.test(o.def.layout || '')) { o.def = o.defs[o.def.face ? 0 : 1]; this.dirty(); this.log(`It transforms into ${o.def.name}.`); this.fire([{ type: 'transforms', id, ch: this.ch(id) }]); } } return;
       case 'regenerate': for (const id of field()) this.obj(id).regen = (this.obj(id).regen || 0) + 1; return;

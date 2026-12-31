@@ -323,6 +323,7 @@ export class Game {
   *stateActions() {
     const s = this.s, die = [], destroy = [], losers = [], cancel = [], sac = [];
     yield* this.returnHome();
+    const over = f => f.until === 'source' && !(this.field().has(f.source) && (!f.held || this.ch(f.source).controller === f.you)); if (s.fx.some(over)) { s.fx = s.fx.filter(f => !over(f)); this.dirty(); } // such a duration ends once and doesn't start again
     for (const p of s.players) if (!p.lost) {
       const drewEmpty = p.drewEmpty; p.drewEmpty = false; // only since the last check
       if (this.playerRule('cantLose', p.i)) continue;

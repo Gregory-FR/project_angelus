@@ -367,3 +367,82 @@ test('702.26e: a phased-out creature isn\'t hit by Day of Judgment and keeps its
 test('302.6: a creature stolen with Act of Treason has haste, and going back makes it sick for nobody\'s turn', () => {
   const t = table([{ field: L(3, 'Mountain'), hand: ['Act of Treason'] }, { field: ['Serra Angel'] }]); t.cast('Act of Treason', 'Serra Angel').resolve(); t.attack({ 'Serra Angel': 'p1' }).until('main2'); is(t.life(1), 16); go(t, 'main1', 1); is(t.ch('Serra Angel').controller, 1); yes(!t.ch('Serra Angel').sick);
 });
+
+// ---------- more collisions ----------
+test('702.93a, 603.10a: Mikaeus dying together with a creature he gives undying to: it returns, he doesn\'t (ruling)', () => {
+  const t = table([{ field: ['Mikaeus, the Unhallowed', 'Craw Wurm', 'White Knight', ...L(4, 'Plains')], hand: ['Day of Judgment'] }, {}]); t.cast('Day of Judgment').resolve(); flow(t); is(t.where('Craw Wurm'), 'battlefield'); is(t.pt('Craw Wurm'), '7/5'); is(t.where('Mikaeus, the Unhallowed'), 'graveyard'); is(t.where('White Knight'), 'graveyard');
+});
+test('Murderous Redcap coming back deals damage equal to its power then: 2, then 1 (ruling)', () => {
+  const t = table([{ field: [...L(4, 'Mountain')], hand: ['Murderous Redcap'] }, { field: ['Mountain'], hand: ['Lightning Bolt'] }]); const f = { target: () => ({ pick: ['p1'] }) }; t.cast('Murderous Redcap'); flow(t, f); is(t.life(1), 18); t.pass().cast('Lightning Bolt', 'Murderous Redcap'); flow(t, f); is(t.life(1), 17); is(t.pt('Murderous Redcap'), '1/1');
+});
+test('608.2h: Murderous Redcap killed in response uses its last known power', () => {
+  const t = table([{ field: [...L(4, 'Mountain')], hand: ['Murderous Redcap'] }, { field: L(3, 'Plains').concat('Rest in Peace', 'Mountain'), hand: ['Lightning Bolt'] }]); t.cast('Murderous Redcap').pass(2); t.say('p1'); t.pass().cast('Lightning Bolt', 'Murderous Redcap').resolve(); is(t.where('Murderous Redcap'), 'exile'); is(t.life(1), 18);
+});
+test('614.17: Melira: no -1/-1 counters, so Kitchen Finks comes back clean every time, and her enemies\' infect is plain damage', () => {
+  const t = table([{ field: ['Melira, Sylvok Outcast', 'Kitchen Finks', ...L(2, 'Mountain')], hand: ['Lightning Bolt', 'Lightning Bolt'] }, { field: ['Glistener Elf'] }]); for (let i = 0; i < 2; i++) { t.cast('Lightning Bolt', 'Kitchen Finks').resolve(); is(t.where('Kitchen Finks'), 'battlefield'); is(count(t, 'Kitchen Finks', '-1/-1'), 0); } is(t.life(0), 24); is(t.has('Glistener Elf', 'infect'), false);
+});
+test('613.7: Inkmoth Nexus: animated before Humility it loses everything, animated after it keeps flying and infect', () => {
+  const t = table([{ field: ['Inkmoth Nexus', ...L(6, 'Plains')], hand: ['Humility'] }, {}]); t.use('Inkmoth Nexus', 1).resolve(); yes(t.has('Inkmoth Nexus', 'infect')); t.cast('Humility').resolve(); is(t.has('Inkmoth Nexus', 'infect'), false); is(t.pt('Inkmoth Nexus'), '1/1'); is(canTapFor(t, 'Inkmoth Nexus'), '');
+  const u = table([{ field: ['Humility', 'Inkmoth Nexus', 'Plains'] }, {}]); u.use('Inkmoth Nexus', 1).resolve(); yes(u.has('Inkmoth Nexus', 'infect')); yes(u.has('Inkmoth Nexus', 'flying')); is(canTapFor(u, 'Inkmoth Nexus'), '');
+});
+test('305.7: Blood Moon on an animated Inkmoth Nexus: a Mountain that is still a 1/1 flying infect creature', () => {
+  const t = table([{ field: ['Inkmoth Nexus', ...L(4, 'Mountain')], hand: ['Blood Moon'] }, {}]); t.use('Inkmoth Nexus', 1).resolve(); t.cast('Blood Moon').resolve(); is(t.pt('Inkmoth Nexus'), '1/1'); yes(t.has('Inkmoth Nexus', 'infect')); is(canTapFor(t, 'Inkmoth Nexus'), 'R'); yes(subs(t, 'Inkmoth Nexus').includes('Mountain')); yes(subs(t, 'Inkmoth Nexus').includes('Blinkmoth'));
+});
+test('Sower of Temptation keeps what she took even when somebody else takes her (ruling)', () => {
+  const t = table([{ field: L(4, 'Island'), hand: ['Sower of Temptation'] }, { field: ['Serra Angel'] }, { field: L(5, 'Island'), hand: ['Mind Control'] }]); t.cast('Sower of Temptation'); flow(t, { target: () => ({ pick: [t.id('Serra Angel')] }) }); is(t.ch('Serra Angel').controller, 0); go(t, 'main1', 2); t.cast('Mind Control', 'Sower of Temptation').resolve(); is(t.ch('Sower of Temptation').controller, 2); is(t.ch('Serra Angel').controller, 0);
+});
+test('Sower of Temptation gone before her ability resolves: nothing is taken (ruling)', () => {
+  const t = table([{ field: L(4, 'Island'), hand: ['Sower of Temptation'] }, { field: ['Serra Angel', 'Mountain'], hand: ['Lightning Bolt'] }]); t.cast('Sower of Temptation').pass(2); if (t.q.kind === 'choose') t.say('Serra Angel'); t.pass().cast('Lightning Bolt', 'Sower of Temptation'); flow(t); is(t.ch('Serra Angel').controller, 1);
+});
+test('400.7, 110.2: Cloudshift on a stolen creature keeps it for good; Momentary Blink sends it home', () => {
+  const t = table([{ field: ['Control Magic > Serra Angel', 'Plains'], hand: ['Cloudshift'] }, { field: ['Serra Angel'] }]); t.cast('Cloudshift', 'Serra Angel').resolve(); is(t.where('Control Magic'), 'graveyard'); is(t.ch('Serra Angel').controller, 0);
+  const u = table([{ field: ['Control Magic > Serra Angel', ...L(2, 'Plains')], hand: ['Momentary Blink'] }, { field: ['Serra Angel'] }]); u.cast('Momentary Blink', 'Serra Angel').resolve(); is(u.ch('Serra Angel').controller, 1);
+});
+test('603.6a: Ghostly Flicker returns both at once: Soul Warden sees the other one, not herself', () => {
+  const t = table([{ field: ['Soul Warden', 'Grizzly Bears', ...L(3, 'Island')], hand: ['Ghostly Flicker'] }, {}]); t.cast('Ghostly Flicker', ['Soul Warden', 'Grizzly Bears']); flow(t); is(t.life(0), 21);
+});
+test('Hero of Bladehold with Isshin: four soldiers, each trigger twice; tokens never "attack" (508.3a)', () => {
+  const t = table([{ field: ['Hero of Bladehold', 'Isshin, Two Heavens as One'] }, {}]); t.attack({ 'Hero of Bladehold': 'p1' }); flow(t); const k = t.g.permanents().filter(c => c.token); is(k.length, 4); yes(k.every(c => c.attacking && c.tapped));
+});
+test('608.2b: a creature that gains hexproof in response isn\'t hit, and nothing else of the spell happens', () => {
+  const t = table([{ field: L(3, 'Swamp').concat(L(1, 'Swamp')), hand: ["Sorin's Thirst"] }, { field: ['Grizzly Bears', 'Forest'], hand: ["Ranger's Guile"] }]); t.cast("Sorin's Thirst", 'Grizzly Bears').pass().cast("Ranger's Guile", 'Grizzly Bears').resolve(); is(t.where('Grizzly Bears'), 'battlefield'); is(t.life(0), 20);
+});
+test('704.5m: an Aura falls off when the creature gains protection from its colour or type; Spirit Mantle itself stays', () => {
+  const t = table([{ field: ['Grizzly Bears', 'Rancor > Grizzly Bears', 'Plains', 'Plains'], hand: ['Spirit Mantle'] }, { field: ['Craw Wurm'] }]); t.cast('Spirit Mantle', 'Grizzly Bears').resolve(); is(t.where('Rancor'), 'battlefield'); is(t.pt('Grizzly Bears'), '5/3'); t.attack({ 'Grizzly Bears': 'p1' }); yes(t.g.whyNotBlock(t.id('Craw Wurm'), t.id('Grizzly Bears'))); t.until('main2'); is(t.life(1), 15);
+});
+test('Greater Good uses the sacrificed creature\'s last power, pumps included', () => {
+  const t = table([{ field: ['Greater Good', 'Grizzly Bears', 'Glorious Anthem', 'Forest'], hand: ['Giant Growth'] }, {}]); t.cast('Giant Growth', 'Grizzly Bears').resolve(); t.use('Greater Good', 0); flow(t); is(t.where('Grizzly Bears'), 'graveyard'); is(t.g.player(0).hand.length + t.g.player(0).graveyard.length, 6 + 2, 'six drawn, three of them discarded, plus Bears and Growth');
+});
+test('701.10e, 616.1: Kalonian Hydra attacking with 4 counters: Doubling Season makes it 12; Hardened Scales 9', () => {
+  for (const [x, n] of [['Doubling Season', 12], ['Hardened Scales', 9]]) { const t = table([{ field: ['Glorious Anthem', 'Kalonian Hydra', x] }, {}]); add(t, 'Kalonian Hydra', '+1/+1', 4); t.attack({ 'Kalonian Hydra': 'p1' }); flow(t); is(count(t, 'Kalonian Hydra', '+1/+1'), n, x); }
+});
+test('101.2: Platinum Angel beats Laboratory Maniac: he replaces the draw, wins nothing, and nobody loses', () => {
+  const t = table([{ field: ['Laboratory Maniac', ...L(3, 'Island')], hand: ['Divination'], library: [] }, { field: ['Platinum Angel'] }]); t.cast('Divination').resolve(); is(t.g.s.over, null); t.pass(1); is(t.g.s.over, null, 'the draws were replaced, so he didn\'t draw from an empty library');
+});
+test('101.2: Arcane Laboratory: a cascade can\'t cast its find, the rest works', () => {
+  const t = table([{ field: ['Arcane Laboratory', ...L(2, 'Forest'), 'Island'], hand: ['Shardless Agent'], library: ['Shock', 'Wastes'] }, {}]); t.cast('Shardless Agent'); flow(t, { target: () => ({ pick: ['p1'] }) }); is(t.life(1), 20); is(t.where('Shock'), 'library'); is(t.where('Shardless Agent'), 'battlefield');
+});
+test('707.2: Kiki-Jiki\'s copy of a Clone is the creature that Clone copied, with haste, and it is sacrificed', () => {
+  const t = table([{ field: ['Kiki-Jiki, Mirror Breaker', ...L(4, 'Island')], hand: ['Clone'] }, { field: ['Serra Angel'] }]); t.cast('Clone').resolve().say('Serra Angel'); const c = t.g.permanents().find(x => x.name === 'Serra Angel' && x.controller === 0).id; t.use('Kiki-Jiki, Mirror Breaker', 0, c); t.resolve(); const k = t.g.permanents().find(x => x.token); is(k.name, 'Serra Angel'); yes(k.keywords.has('haste')); go(t, 'upkeep', 1); is(t.g.permanents().filter(x => x.token).length, 0);
+});
+test('715.2b: Copy Enchantment as a Saga gets a lore counter and its first chapter happens', () => {
+  const t = table([{ field: ['The Eldest Reborn', ...L(3, 'Island')], hand: ['Copy Enchantment'] }, { field: ['Grizzly Bears', 'Craw Wurm'] }]); flow(t); is(t.g.permanents().filter(c => c.controller === 1).length, 1); t.cast('Copy Enchantment').resolve().say('The Eldest Reborn'); flow(t); is(t.g.permanents().filter(c => c.controller === 1).length, 0);
+});
+test('702.90b, Phyrexian Unlife: at 0 life damage becomes poison; from 3 life 5 damage just goes to -2 (ruling)', () => {
+  const t = table([{ field: L(2, 'Mountain'), hand: ['Lightning Bolt', 'Shock'] }, { field: ['Phyrexian Unlife'], life: 2 }]); t.cast('Lightning Bolt', 'p1').resolve(); is(t.life(1), -1); is(t.g.player(1).poison, 0); t.cast('Shock', 'p1').resolve(); is(t.life(1), -1); is(t.g.player(1).poison, 2); is(t.g.s.over, null);
+});
+test('Alms Collector: two of them each replace the other\'s Divination once; a draw of one is left alone', () => {
+  const t = table([{ field: ['Alms Collector', ...L(3, 'Island')], hand: ['Divination'] }, { field: ['Alms Collector'] }]); t.cast('Divination').resolve(); flow(t); is(t.g.player(0).hand.length, 1); is(t.g.player(1).hand.length, 1);
+});
+test('702.16b: Lightning Greaves: shroud stops your own Equipment too', () => {
+  const t = table([{ field: ['Grizzly Bears', 'Lightning Greaves > Grizzly Bears', 'Bonesplitter', 'Plains'], hand: ['Pacifism'] }, {}]); yes(refused(() => t.use('Bonesplitter', 0, 'Grizzly Bears'))); yes(t.g.obj(t.id('Bonesplitter')).attachedTo == null);
+});
+test('Grave Pact: everyone chooses first, then all sacrifice together, and a Blood Artist among them sees the other die', () => {
+  const t = table([{ field: ['Grave Pact', 'Viscera Seer', 'Llanowar Elves'] }, { field: ['Blood Artist'] }, { field: ['Grizzly Bears'] }]); t.use('Viscera Seer', 0); if (t.q.what === 'sacrifice') t.say('Llanowar Elves'); flow(t, { target: () => ({ pick: ['p0'] }) }); is(t.where('Grizzly Bears'), 'graveyard'); is(t.where('Blood Artist'), 'graveyard'); is(t.life(1), 23, 'Elves, Bears and himself');
+});
+test('Mayhem Devil: the legend rule isn\'t a sacrifice; Mogg Fanatic\'s cost is (ruling)', () => {
+  const t = table([{ field: ['Mayhem Devil', 'Isamaru, Hound of Konda', 'Mogg Fanatic', 'Plains'], hand: ['Isamaru, Hound of Konda'] }, {}]); t.cast('Isamaru, Hound of Konda').resolve(); t.act({ pick: [t.q.options[0].key] }); is(t.q.kind, 'priority'); is(t.g.s.zones.stack.length, 0); t.use('Mogg Fanatic', 0, 'p1'); flow(t, { target: () => ({ pick: ['p1'] }) }); is(t.life(1), 18);
+});
+test('Cytoshape on an attacker: a copy of an animated land isn\'t a creature and leaves combat (506.4, ruling)', () => {
+  const t = table([{ field: ['Inkmoth Nexus', 'Craw Wurm', ...L(2, 'Forest'), ...L(2, 'Island')], hand: ['Cytoshape'] }, {}]); t.use('Inkmoth Nexus', 1); flow(t); t.attack({ 'Craw Wurm': 'p1' }); const w = t.id('Craw Wurm'); t.cast('Cytoshape', 'Craw Wurm'); t.resolve(); if (t.q.what === 'copy') t.say('Inkmoth Nexus'); is(t.g.ch(w).types.includes('creature'), false); is(t.g.obj(w).attacking, null); t.until('main2'); is(t.life(1), 20); 
+});
