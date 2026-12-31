@@ -51,13 +51,6 @@ export const moreSteps = {
     for (const p of this.opponents(you)) if (p !== ctx.defending && (yield* this.yes(you, `Myriad: a copy attacking ${this.player(p).name}?`))) { const l = yield* this.makeTokens(you, d, 1, { tapped: true, attacking: pk(p) }); made.push(...l); }
     if (made.length) this.s.delayed.push({ at: 'endCombat', made: null, controller: you, source: ctx.self, name: ctx.src?.name || 'Myriad', ch: ctx.src, ability: { text: 'At end of combat, exile those tokens.', effect: { targets: [], steps: [{ do: 'exile', what: { ref: 'it' } }] } }, ctx: { you, self: ctx.self, it: made, map: {} } });
   },
-  // ---------- mana that may be spent on some things only ----------
-  /** Mana this player can use for what is being paid now: the restricted kind first. */
-  poolOf(p) { const me = this.player(p), sp = (me.special || []).filter(x => this.mayUse(x)); return { letters: [...sp.map(x => x.c), ...me.mana], sp, n: sp.length }; },
-  mayUse(x) { const o = x.only, f = this._payFor; if (!o) return true; const t = (q, ch) => q === 'any' || matches({ ...q, spell: undefined }, ch, { you: x.you, self: null, chosenType: x.type }); if (o.not) return !f?.spell || !t(o.not, f.spell); return !!f && (f.spell ? !!o.cast && t(o.cast, f.spell) : !!o.act && !!f.ability && t(o.act, f.ability)); },
-  spend(p, idx) { const me = this.player(p), { sp, n } = this.poolOf(p), gone = new Set(sp.filter((_, i) => idx.includes(i))); if (this._payFor?.id != null && [...gone].some(x => x.only?.un)) this.obj(this._payFor.id).noCounter = true; me.mana = me.mana.filter((_, i) => !idx.includes(i + n)); me.special = (me.special || []).filter(x => !gone.has(x)); this.dirty(); },
-  *cast(p, id, opt) { const was = this._payFor; try { return yield* this.castIt(p, id, opt); } finally { this._payFor = was; } },
-  *activate(p, id, i, opt) { const was = this._payFor; try { return yield* this.activateIt(p, id, i, opt); } finally { this._payFor = was; } },
   *setX(st, ctx) { ctx.x = Math.max(0, this.num(st.n, ctx)); },
   /** Look at (or reveal) the top cards, take some, put the rest somewhere. */
   *dig(st, ctx) {

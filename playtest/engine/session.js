@@ -15,6 +15,8 @@ export class Session {
   undo(n = 1) { const r = this.game.record; this.start(r.slice(0, Math.max(0, r.length - n))); }
   /** What happens if nobody responds to what is on the stack. */
   ahead() { return forecast(() => new Session(this.setup, this.find, this.game.record).game); }
+  /** What one player may know, without anything that is hidden from them (face-down cards, hands, libraries). */
+  seen(player) { return this.game.seenBy(player); }
   /** A sensible quick answer, for players who play themselves. */
   auto(rand = Math.random) {
     try { return this.game.answer(autoAnswer(this.game, rand)); } catch (e) { for (let i = 0; i < 20; i++) try { return this.game.answer(randomAnswer(this.game, rand)); } catch { /* another one */ } throw e; } // it must never get stuck on a question

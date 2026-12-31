@@ -1,5 +1,6 @@
 // Notices what triggers when something happens (603), and puts it on the stack in the right order.
 import { matches } from './filter.js';
+import { downDef } from './down.js';
 const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.slice(1);
 // These look back to just before the event (603.10)
 const LOOK_BACK = new Set(['dies', 'leaves', 'exiled', 'sacrifice', 'leftGraveyard', 'playerLost']);
@@ -44,7 +45,7 @@ export const triggerMethods = {
   addTrigger(a, c, hit, e, extra = {}, before) {
     const you = c.controller;
     if (this.s.players[you].lost) return;
-    const ctx = { you, self: c.id, src: c, it: hit.it || [], map: hit.map || {}, that: hit.that, n: hit.n ?? 0, defending: hit.defending, attacked: hit.attacked, x: this.obj(c.id)?.x, stormCount: e?.before, ...extra };
+    const ctx = { you, self: c.id, src: c, it: hit.it || [], map: hit.map || {}, that: hit.that, n: hit.n ?? 0, defending: hit.defending, attacked: hit.attacked, made: e?.made, x: this.obj(c.id)?.x, stormCount: e?.before, ...extra };
     if (a.cond && !this.cond(a.cond, ctx)) return; // 603.4, checked again on resolution
     if (a.limit) { const k = `${c.id}/${a.text}`; if (this.s.onceUsed[k]) return; this.s.onceUsed[k] = true; }
     let times = 1; if (e?.kinds) ctx.kinds = e.kinds;
@@ -123,6 +124,7 @@ export const triggerMethods = {
       case 'tappedForMana': { const r = subj(e.id, e.ch); return r.ok && who(t.who, e.player, you) ? { ...it, that: e.player } : null; }
       case 'level': return e.id === c.id && e.level === t.level ? { ...it } : null;
       case 'exploits': return e.id === c.id ? { ...it } : null;
+      case 'unlock': return e.id === c.id && (t.door === undefined || t.door === e.door) ? { ...it, that: e.player } : null;
       case 'chapter': return e.id === c.id && t.chapters.includes(e.chapter) ? { ...it } : null;
       default: return null;
     }
@@ -142,7 +144,7 @@ export const triggerMethods = {
   describe(e) {
     if (!e) return '';
     const n = e.ch?.name || (e.id != null && !isPlayer(e.id) ? this.name(e.id) : ''), p = e.player != null ? this.player(e.player).name : '';
-    const T = { enters: `${n} entered`, dies: `${n} died`, leaves: `${n} left the battlefield`, attacks: `${n} attacked`, youAttack: `${p} attacked`, blocks: `${n} blocked`, becomesBlocked: `${n} became blocked`, damage: `${n} dealt ${e.amount} damage`, damaged: `${n} was dealt damage`, damagedPlayer: `${p} was dealt damage`, cast: `${p} cast ${n}`, targeted: `${this.name(e.id)} became a target`, gainLife: `${p} gained ${e.amount} life`, loseLife: `${p} lost ${e.amount} life`, draw: `${p} drew a card`, discard: `${p} discarded ${n}`, sacrifice: `${p} sacrificed ${n}`, tapped: `${n} became tapped`, untapped: `${n} became untapped`, countersPut: `${n} got counters`, playLand: `${p} played ${n}`, step: `${e.label}`, chapter: `chapter ${e.chapter}`, unblocked: `${n} wasn't blocked`, tokenMade: `${n} was made`, cycle: `${n} was cycled` };
+    const T = { faceUp: `${n} was turned face up`, unlock: `a door of ${n} was unlocked`, enters: `${n} entered`, dies: `${n} died`, leaves: `${n} left the battlefield`, attacks: `${n} attacked`, youAttack: `${p} attacked`, blocks: `${n} blocked`, becomesBlocked: `${n} became blocked`, damage: `${n} dealt ${e.amount} damage`, damaged: `${n} was dealt damage`, damagedPlayer: `${p} was dealt damage`, cast: `${p} cast ${n}`, targeted: `${this.name(e.id)} became a target`, gainLife: `${p} gained ${e.amount} life`, loseLife: `${p} lost ${e.amount} life`, draw: `${p} drew a card`, discard: `${p} discarded ${n}`, sacrifice: `${p} sacrificed ${n}`, tapped: `${n} became tapped`, untapped: `${n} became untapped`, countersPut: `${n} got counters`, playLand: `${p} played ${n}`, step: `${e.label}`, chapter: `chapter ${e.chapter}`, unblocked: `${n} wasn't blocked`, tokenMade: `${n} was made`, cycle: `${n} was cycled` };
     return T[e.type] || e.type;
   },
 
@@ -186,7 +188,7 @@ export const triggerMethods = {
   *putTrigger(t) {
     const s = this.s, a = t.ability; if (s.players[t.controller].lost) return;
     const id = s.nextId++, src = t.ch || {};
-    const o = { id, kind: 'ability', zone: 'stack', trigger: true, srcDef: t.srcDef || this.obj(t.source)?.def || this.obj(s.moved[t.source])?.def, ability: a, name: t.name, controller: t.controller, owner: t.controller, source: t.source, ctx: { ...t.ctx }, cause: t.cause, key: t.key, extra: t.extra, counters: {}, ts: s.ts++, ch: { ...src, id, name: t.name, abilities: [], keywords: new Set(), types: src.types || [], subtypes: src.subtypes || [], colors: src.colors || [], controller: t.controller } };
+    const o = { id, kind: 'ability', zone: 'stack', trigger: true, srcDef: t.srcDef || (this.obj(t.source)?.faceDown ? downDef(this.obj(t.source).down) : this.obj(t.source)?.def) || this.obj(s.moved[t.source])?.def, ability: a, name: t.name || this.name(t.source), controller: t.controller, owner: t.controller, source: t.source, ctx: { ...t.ctx }, cause: t.cause, key: t.key, extra: t.extra, counters: {}, ts: s.ts++, ch: { ...src, id, name: t.name, abilities: [], keywords: new Set(), types: src.types || [], subtypes: src.subtypes || [], colors: src.colors || [], controller: t.controller } };
     s.objs[id] = o; s.zones.stack.push(id);
     let effect = a.effect;
     if (effect?.modes) { const picked = yield* this.pickModes(t.controller, a, effect, id); if (!picked) { this.offStack(id); return; } effect = picked; o.effect = effect; }

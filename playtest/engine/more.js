@@ -165,10 +165,10 @@ const ONCE = new Set(['draw', 'gainLife', 'loseLife', 'mill', 'damage', 'counter
 /** "Spend this mana only to cast creature spells or activate abilities of creatures" -> what it may pay for */
 function onlyFor(s) {
   let m, un = false; if ((m = s.match(/^(.+?),? and that spell can't be countered$/i))) { un = true; s = m[1]; }
-  if ((m = s.match(/^can't: cast an? (.+? spell)$/i))) { const f = parseFilter(m[1]); return f && { not: f }; }
+  if ((m = s.match(/^can't: cast an? (.+? spell)$/i))) { const f = parseFilter(m[1]); return f && { cant: f }; }
   m = s.match(/^(?:cast (.+? spells?|spells?))?(?:(?:^| or )activate (?:an ability|abilities)(?: of (?:an? )?(.+?)(?: sources?)?)?)?$/i); if (!m || !m[0]) return null;
   const one = t => parseFilter(t.replace(/ sources?( of the chosen type)?$/i, '$1').replace(/^(.+?) sources? (of .+)$/i, '$1 $2')), a = m[1] ? parseFilter(m[1]) : null, act = / activate |^activate /i.test(m[0]), b = m[2] ? one(m[2]) : null; if (m[1] && !a || m[2] && !b || un && !a) return null;
-  return { cast: a, act: act ? b || 'any' : null, un };
+  return { spell: a, ability: act ? b || 'any' : null, noCounter: un };
 }
 export const CLAUSES2 = [
   R(/^add (.+?)\. (spend this mana only to (.+)|this mana can't be spent to (.+)|until end of turn, you don't lose this mana as steps and phases end)$/i, (m, p) => {

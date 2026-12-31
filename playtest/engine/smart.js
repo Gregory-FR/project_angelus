@@ -57,7 +57,7 @@ function play(g, q, m) {
 function budget(g, m, me, list) {
   const have = g.player(me).mana.length + g.manaSources(me).reduce((n, s) => n + Math.max(...s.options.map(o => o.length)), 0), hand = g.player(me).hand; let l = list.sort((a, b) => b.net - a.net).slice(0, 10);
   // mana kept for answers in another player's turn is worth something too
-  const keep = hand.map(i => g.obj(i).def).filter(d => d.types.includes('instant') && d.abilities.some(a => a.kind === 'spell' && a.effect?.steps.some(st => st.do === 'counter'))); if (keep.length) l = [...l, { hold: true, mana: Math.min(...keep.map(d => manaValue(d.cost))), net: 2.6, now: true }];
+  const keep = hand.map(i => g.obj(i).def).filter(d => d.types.includes('instant') && d.abilities.some(a => a.kind === 'spell' && a.effect?.steps?.some(st => st.do === 'counter'))); if (keep.length) l = [...l, { hold: true, mana: Math.min(...keep.map(d => manaValue(d.cost))), net: 2.6, now: true }];
   let best = null; for (let k = 1; k < 1 << l.length; k++) { let c = 0, v = 0, ids = new Set(), ok = true; for (let i = 0; i < l.length; i++) if (k >> i & 1) { const x = l[i]; if (x.hold && c + x.mana > have) { ok = false; break; } if (ids.has(x.a?.id)) ok = false; if (x.a) ids.add(x.a.id); c += x.mana; v += x.net; } if (ok && c <= have && (!best || v > best.v + 1e-9)) best = { k, v }; }
   if (!best) return null; const go = l.filter((x, i) => best.k >> i & 1 && !x.hold && x.now); return go.sort((a, b) => (b.early || 0) - (a.early || 0) || b.mana - a.mana || b.net - a.net)[0] || null;
 }
@@ -76,6 +76,7 @@ function rateSpell(g, m, a, when) {
   const me = m.me, [, id, face, alt] = a.key.split(':'), o = g.obj(+id), def = (o.defs || [o.def])[+(face || 0)], mana = size(a.cost), src = g.ch(o.id), instant = def.types.includes('instant') || def.abilities.some(x => x.k === 'flash') || !!g.flashFor(me, def), spell = def.abilities.find(x => x.kind === 'spell');
   const have = g.player(me).mana.length + g.manaSources(me).length, xs = symbols(a.cost).filter(y => y === 'X').length, x = xs ? Math.floor((have - mana) / xs) : 0, full = g.player(me).hand.length >= 7; let extra = 0;
   for (const c of def.abilities.filter(c => c.kind === 'addcost')) extra += otherCost(g, m, +id, c.cost); if (alt) { const w = g.ways(me, o, def).find(w => w.alt === alt); if (w) extra += otherCost(g, m, +id, w.cost); }
+  if (alt === 'facedown') return when.main ? { net: 1.4, mana, now: when.first } : null; // a plain 2/2
   if (alt === 'bestow') { const v = attachBest(g, m, { ...g.bestowDef(def), id: +id }, me); return v ? { net: v - extra + 1, mana, now: when.first } : null; }
   if (permanent(def)) {
     if (when.answer || when.fight || when.before) return instant && when.answer ? null : null; if (xs && !x) return null;

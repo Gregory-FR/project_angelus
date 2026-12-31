@@ -27,12 +27,12 @@ const words = ch => ch.types.includes('creature') ? cap([...ch.keywords].join(',
 const BASIC = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' }, sign = ch => { const b = ch.types.includes('land') && ch.supertypes.includes('Basic') ? ch.subtypes.map(t => BASIC[t]).filter(Boolean) : []; return b.length ? pips(`{${b[0]}}`) : shape(ch.types); };
 /** The inside of a card. ch: how it is now; def: what is printed; o: the object (counters, damage). */
 export function face(ch, def, o, big) {
-  if (!ch || o?.faceDown && !ch.name) return '<div class="in"></div>';
-  const img = picture(def, big ? 'large' : 'normal'), crop = field(o) && !big ? picture(def, 'art_crop') : '', loyal = field(o) && ch.types.includes('planeswalker') && !ch.types.includes('creature') ? 'loyalty' : field(o) && ch.types.includes('battle') ? 'defense' : '', n = Object.entries(o?.counters || {}).filter(e => e[1] > 0 && e[0] !== loyal);
-  const text = def ? def.text.replaceAll('~', def.name) : '';
-  return `<div class="in"><div class="nm"><span>${esc(ch.name)}</span><span>${pips(def?.cost || '')}</span></div><div class="art">${sign(ch)}${crop ? `<img class="crop" src="${crop}" alt="" draggable="false" loading="lazy">` : ''}</div><div class="ty">${esc(line(ch))}</div><div class="tx">${pips(text)}</div><div class="kw">${esc(words(ch))}</div></div>`
+  if (!ch) return '<div class="in"></div>';
+  const down = o?.faceDown, img = down && !big ? '' : picture(def, big ? 'large' : 'normal'), crop = field(o) && !big ? picture(def, 'art_crop') : '', loyal = field(o) && ch.types.includes('planeswalker') && !ch.types.includes('creature') ? 'loyalty' : field(o) && ch.types.includes('battle') ? 'defense' : '', n = Object.entries(o?.counters || {}).filter(e => e[1] > 0 && e[0] !== loyal);
+  const text = def && (!down || big) ? def.text.replaceAll('~', def.name) : down && ch.keywords?.has('ward {2}') ? 'Ward {2}' : '', name = down ? def ? `Face down: ${def.name}` : 'Face down' : ch.name || 'Locked Room', was = down ? { power: 2, toughness: 2 } : def || ch;
+  return `<div class="in"><div class="nm"><span>${esc(name)}</span><span>${pips(down && !big ? '' : def?.cost || '')}</span></div><div class="art">${sign(ch)}${crop ? `<img class="crop" src="${crop}" alt="" draggable="false" loading="lazy">` : ''}</div><div class="ty">${esc(line(ch))}</div><div class="tx">${pips(text)}</div><div class="kw">${esc(words(ch))}</div></div>`
     + (img ? `<img src="${img}" alt="" draggable="false" loading="lazy">` : '')
-    + (ch.power !== undefined && ch.types.includes('creature') ? `<span class="pt ${field(o) && (ch.power > def.power || ch.toughness > def.toughness) ? 'up' : field(o) && (ch.power < def.power || ch.toughness < def.toughness) ? 'down' : ''}">${ch.power}/${ch.toughness}</span>` : '')
+    + (ch.power !== undefined && ch.types.includes('creature') ? `<span class="pt ${field(o) && (ch.power > was.power || ch.toughness > was.toughness) ? 'up' : field(o) && (ch.power < was.power || ch.toughness < was.toughness) ? 'down' : ''}">${ch.power}/${ch.toughness}</span>` : '')
     + (loyal ? `<span class="pt loy" title="${loyal}">${o.counters[loyal] || 0}</span>` : '')
     + (n.length ? `<span class="ct">${n.map(([k, v]) => `<i>${/^[+-]\d+\/[+-]\d+$/.test(k) && v > 1 ? `${v}× ${esc(k)}` : /^[+-]/.test(k) ? esc(k) : `${v} ${esc(k)}`}</i>`).join('')}</span>` : '') + (o?.damage ? `<span class="dm">−${o.damage}</span>` : '') + (field(o) && ch.sick && ch.types.includes('creature') ? '<span class="hz" title="Summoning sick">zz</span>' : '');
 }

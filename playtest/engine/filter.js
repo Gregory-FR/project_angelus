@@ -12,7 +12,7 @@ export const singular = w => IRREGULAR[w.toLowerCase()] || (/ss$|us$|is$/.test(w
 
 export const KEYWORDS = ['flying', 'reach', 'trample', 'first strike', 'double strike', 'deathtouch', 'lifelink', 'vigilance', 'haste', 'menace', 'defender', 'hexproof', 'shroud', 'indestructible', 'flash', 'infect', 'wither', 'fear', 'intimidate', 'shadow', 'skulk', 'horsemanship', 'changeling', 'prowess', 'exalted', 'undying', 'persist', 'convoke', 'delve', 'storm', 'cascade', 'evolve', 'split second', 'partner', 'devoid', 'unblockable', 'phasing', 'banding', 'flanking', 'extort', 'myriad', 'melee', 'mentor', 'training', 'riot', 'decayed', 'improvise', 'affinity', 'sunburst', 'provoke', 'dethrone', 'ingest', 'exploit', 'living weapon', 'battle cry', 'soulbond', 'ascend', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'islandwalk', 'swampwalk', 'forestwalk', 'mountainwalk', 'plainswalk', 'landwalk'];
 const KW = KEYWORDS.slice().sort((a, b) => b.length - a.length).join('|');
-export const KW_LIST = `(?:${KW}|protection from [a-z]+(?: and from [a-z]+)*|ward \\{\\d+\\}|toxic \\d+|hexproof from [a-z]+)`;
+export const KW_LIST = `(?:${KW}|protection from [a-z]+(?: and from [a-z]+)*|ward \\{\\d+\\}|toxic \\d+|bands with other [A-Za-z ]+|hexproof from [a-z]+)`;
 
 /** Every subtype there is, so that an ordinary word with a capital is never taken for one. */
 const SUBTYPES = new Set(`Adventure Advisor Aenar Aetherborn Alien Ally Andorian Android Angel Antelope Ape Arcane Archer Archon Armadillo Army Artificer Assassin Assembly-Worker
@@ -177,7 +177,7 @@ export function matches(f, ch, ctx = {}) {
   if (f.notTypes && f.notTypes.some(t => ch.types.includes(t))) return false;
   if (f.notSubs && f.notSubs.some(t => hasSub(ch, t))) return false;
   if (f.anySub && !f.anySub.some(t => hasSub(ch, t))) return false;
-  if (f.name && ch.name !== f.name) return false;
+  if (f.name && ch.name !== f.name && !ch.names?.includes(f.name)) return false;
   if (f.historic && !(ch.types.includes('artifact') || ch.supertypes.includes('Legendary') || ch.subtypes.includes('Saga'))) return false;
   if (f.chosenType && !(ctx.chosenType && hasSub(ch, ctx.chosenType))) return false;
   if (f.chosenColor && !ch.colors.includes(ctx.chosenColor)) return false;
