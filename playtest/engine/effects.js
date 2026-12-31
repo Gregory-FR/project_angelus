@@ -385,6 +385,7 @@ export const effectMethods = {
     const gone = m => { ctx.tally = { ...ctx.tally, gone: Object.keys(m).map(k => s.lki[k]).filter(Boolean) }; };
     switch (st.do) {
       case 'damage': {
+        if (st.source.ref === 'each') { const hits = []; for (const k of this.objsOf(st.source, ctx)) { ctx.it = [k]; const a = n(st.amount); for (const r of st.to) { for (const p of players(r)) hits.push({ source: this.ch(k), to: pk(p), n: a }); if (!['you', 'thatPlayer', 'players', 'opponents', 'defending', 'controllerOf', 'ownerOf'].includes(r.ref)) for (const o of this.objsOf(r, ctx)) hits.push({ source: this.ch(k), to: o, n: a }); } } return yield* this.damage(hits); } // every one of them is a source, all at once
         const src = st.source.ref === 'self' ? ctx.src || this.ch(ctx.self) : this.ch(this.objsOf(st.source, ctx)[0] ?? ctx.it?.[0]); if (!src) return;
         const source = st.source.ref === 'self' && this.obj(ctx.self) && this.ch(ctx.self) || src, hits = [], amt = n(st.amount);
         const go = (to, a) => { for (const r of to) { if (r.ref === 'target') ctx.it = (ctx.targets?.[r.i] || []).filter(k => !isPlayer(k)); const many = r.many && this.objsOf(r, ctx).some(k => this.obj(k).zone === 'battlefield'); if (!many) for (const p of players(r)) hits.push({ source, to: pk(p), n: a }); if (r.ref === 'thatPlayer' || !['you', 'players', 'opponents', 'defending', 'controllerOf', 'ownerOf'].includes(r.ref)) for (const k of this.objsOf(r, ctx)) hits.push({ source, to: k, n: a }); } };
@@ -432,6 +433,12 @@ export const effectMethods = {
         if (st.pt) mods.push({ layer: '7b', p: st.pt[0], t: st.pt[1] });
         if (ids.length) this.addFx(you, ctx.self, ids, mods, st.eot ? 'eot' : null); return;
       }
+      case 'amass': { // (701.47) an Army grows; without one, a 0/0 arrives first
+        const mine = () => [...this.field().values()].filter(c => c.controller === you && c.types.includes('creature') && c.subtypes.includes('Army')).map(c => c.id);
+        if (!mine().length) yield* this.makeTokens(you, tokenDef({ colors: ['B'], types: ['creature'], subtypes: [st.sub, 'Army'], power: 0, toughness: 0 }), 1, {});
+        const l = mine(); if (!l.length) return; const id = l.length === 1 ? l[0] : (yield* this.choose(you, 'army', 'Which Army grows?', l.map(i => this.opt(i))))[0]; if (id === undefined) return;
+        yield* this.addCounters([{ to: id, kind: '+1/+1', n: n(st.amount) }], { by: you }); if (!this.ch(id)?.subtypes.includes(st.sub)) this.addFx(you, ctx.self, [id], [{ layer: 4, addTypes: [], addSubs: [st.sub] }], null); ctx.it = [id]; return;
+      }
       case 'counters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: st.what.ref === 'each' && st.amount?.of?.ref === 'it' ? Math.max(0, this.num(st.amount, { ...ctx, it: [k] })) : n(st.amount) })), { by: you }); return;
       case 'doubleCounters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: this.obj(k).counters[st.kind] || 0 })), { by: you }); return;
       case 'removeCounters': for (const k of field()) { const c = this.obj(k).counters; c[st.kind] = st.amount === 'all' ? 0 : Math.max(0, (c[st.kind] || 0) - n(st.amount)); } this.dirty(); return;
@@ -446,6 +453,7 @@ export const effectMethods = {
       case 'mana': for (const p of st.who ? players(st.who) : [you]) yield* this.addMana(p, st, ctx); return;
       case 'search': return yield* this.search(you, st, ctx);
       case 'shuffle': this.shuffleLibrary(you); return;
+      case 'fromHands': { const put = []; for (const p of this.order()) { const o = this.player(p).hand.filter(i => matches({ ...st.filter, card: undefined }, this.ch(i), { you: p, self: ctx.self })); if (!o.length) continue; const r = yield* this.choose(p, 'fromHand', 'Put a card from your hand onto the battlefield?', o.map(i => this.opt(i)), { min: 0, max: 1 }); put.push(...r.map(id => ({ id, to: 'battlefield', controller: p }))); } if (put.length) ctx.it = Object.values(yield* this.moveAll(put)); return; } // chosen in turn order, put down together (101.4)
       case 'fromHand': { const o = this.player(you).hand.filter(i => matches({ ...st.filter, card: undefined }, this.ch(i), { you, self: ctx.self })); const r = yield* this.choose(you, 'fromHand', 'Put a card from your hand onto the battlefield?', o.map(i => this.opt(i)), { min: 0, max: 1 }); if (r.length) { const m = yield* this.moveAll(r.map(id => ({ id, to: 'battlefield', controller: you, tapped: st.tapped }))); ctx.it = Object.values(m); } return; }
       case 'control': { const ids = field(); if (ids.length) { this.addFx(you, ctx.self, ids, [{ layer: 2, control: you }], st.eot ? 'eot' : st.whileSource ? 'source' : null, st.held); this.field(); for (const i of ids) this.log(`${this.player(you).name} gains control of ${this.name(i)}.`); } return; }
       case 'attach': { const t = this.objsOf(st.to, ctx)[0]; if (t && this.obj(ctx.self)?.zone === 'battlefield') { const o = this.obj(ctx.self); if (o.attachedTo !== t) { o.attachedTo = t; o.ts = s.ts++; this.dirty(); this.log(`${this.name(ctx.self)} is attached to ${this.name(t)}.`); } } return; }

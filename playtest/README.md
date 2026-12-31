@@ -22,3 +22,6 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 - **The computer player thinks:** it won about 9 out of 10 games against the old one (`node tools/arena.mjs 100`), in well under a millisecond per decision. At a table of four it wins 2 out of 3 against three old ones (`--four`; luck alone would be 1 in 4). It only uses what that player may know. Games with up to 7 players run to the end (`node tools/fuzz.mjs 8 7100 --players 7 --smart`).
 - **Random games:** `node tools/fuzz.mjs 60 1` plays games and checks that no card is lost. `--any` uses any cards, `--smart` the thinking player, `--hard list.txt` a list of awkward ones.
 - **Real browser:** `python3 tools/build.py && node tools/shoot.cjs tests/table.scene.cjs /tmp/shots`, and the same with `look` and `facedown`: real clicks, drags and keys. `gallery` only takes pictures.
+- **Spotting triggers from pictures** (`spot/`): give it the table before and after, and it works out which abilities went off in between. On 60 random games it had never
+  seen: with only what a camera sees (cards, tapped or not, life totals) it finds 75% of the triggers, and 94% of what it says is right. Knowing the step, graveyards and
+  counters: 84% and 92%. Measure with `node spot/measure.mjs 60 100 --camera`. It doesn't read pictures itself; that is the card recogniser's job.

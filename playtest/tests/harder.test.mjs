@@ -200,3 +200,24 @@ test('A spell that can\'t be cast during a resolution is skipped, and the game g
   const t = table([{ field: ['Fires of Invention', ...L(6, 'Mountain'), 'Forest'], hand: ['Shock', 'Bloodbraid Elf'], library: [...Array(8).fill('Wastes')].concat('Shock') }, {}]);
   t.cast('Shock', 'p1').resolve(); t.cast('Bloodbraid Elf'); for (let k = 0; k < 60 && t.where('Bloodbraid Elf') !== 'battlefield'; k++) t.q.kind === 'priority' ? t.pass() : t.act({ pick: [t.q.options[0].key] }); is(t.where('Bloodbraid Elf'), 'battlefield'); is(t.life(1), 18);
 });
+test('Orcish Bowmasters: a Wheel is seven arrows for each opponent, and one Army', () => {
+  const t = table([{ field: L(3, 'Mountain'), hand: ['Wheel of Fortune'] }, { field: ['Orcish Bowmasters'], life: 20 }, { life: 20 }]); t.cast('Wheel of Fortune'); let guard = 0;
+  while ((t.g.s.zones.stack.length || t.q.kind !== 'priority') && guard++ < 400) t.q.kind === 'priority' ? t.pass() : t.act({ pick: t.q.what === 'orderTriggers' ? t.q.options.map(o => o.key) : [t.q.options.find(o => o.key === 'p2')?.key ?? t.q.options[0].key] });
+  assert.equal(t.life(2), 20 - 14); const army = [...t.g.field().values()].filter(c => c.subtypes.includes('Army')); assert.equal(army.length, 1); assert.deepEqual(army[0].subtypes, ['Orc', 'Army']); assert.equal(army[0].power, 14);
+});
+test('amassing Zombies on an Orc Army makes it a Zombie too (701.47a)', () => {
+  const t = table([{ field: [...L(5, 'Swamp'), 'Island'], hand: ['Orcish Bowmasters', 'Relentless Advance'] }, {}]); t.cast('Orcish Bowmasters'); while (t.g.s.zones.stack.length || t.q.kind !== 'priority') t.q.kind === 'priority' ? t.pass() : t.act({ pick: ['p1'] });
+  t.cast('Relentless Advance').resolve(); const a = [...t.g.field().values()].filter(c => c.subtypes.includes('Army')); assert.equal(a.length, 1); assert.deepEqual([a[0].subtypes.join(), a[0].power, t.life(1)], ['Orc,Army,Zombie', 4, 19]);
+});
+test('Rakdos Charm: each creature deals 1 damage to its own controller, all at once', () => {
+  const t = table([{ life: 23, field: ['Swamp', 'Mountain', 'Grizzly Bears'], hand: ['Rakdos Charm'] }, { life: 3, field: Array(3).fill('Grizzly Bears') }, { life: 20 }]); t.cast('Rakdos Charm', 'Each creature').resolve();
+  assert.deepEqual([t.life(0), t.life(1), t.life(2)], [22, 0, 20]); assert.ok(t.g.s.players[1].lost);
+});
+test('Forbidden Orchard: tapping it for mana gives a Spirit to an opponent; the trigger has a target, so it uses the stack (605.1b)', () => {
+  const t = table([{ field: ['Forbidden Orchard'] }, {}, {}]); t.use('Forbidden Orchard'); let k = 0; while ((t.q.kind !== 'priority' || t.g.s.zones.stack.length) && k++ < 20) { if (t.q.kind === 'priority') { is(t.stack().join(), 'Forbidden Orchard'); t.pass(); } else t.act({ pick: [t.q.options.find(o => o.key === 'p2')?.key ?? t.q.options[0].key] }); }
+  const s = [...t.g.field().values()].filter(c => c.subtypes.includes('Spirit')); is(s.length, 1); is(s[0].controller, 2); is(s[0].power, 1);
+});
+test('Show and Tell: everybody chooses in turn order, then the cards arrive together', () => {
+  const t = table([{ field: L(3, 'Island'), hand: ['Show and Tell', 'Emrakul, the Aeons Torn'] }, { hand: ['Strip Mine', 'Shock'] }, { hand: ['Shock'] }]); t.cast('Show and Tell'); while (t.q.kind === 'priority') t.pass();
+  t.say('Emrakul'); is(t.where('Emrakul, the Aeons Torn'), 'hand'); is(t.q.player, 1); is(t.q.options.length, 1); t.say('Strip Mine'); is(t.where('Emrakul, the Aeons Torn'), 'battlefield'); is(t.where('Strip Mine'), 'battlefield'); is(t.ch('Strip Mine').controller, 1); is(t.g.s.turn, 1);
+});
