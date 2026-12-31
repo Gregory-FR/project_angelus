@@ -728,6 +728,7 @@ These look right and aren't. Check them last, every time:
 - **The other way round: a round that seems to give nothing.** Tapping and untapping for the same mana looks useless, but look at what each step *leaves behind*. Something may watch the tap (*Emmara*, *Magda* with a Dwarf), or the ability may
   make a promise. *Yuna, Grand Summoner* taps for one mana **and** makes the next creature spell this turn enter with two more counters. With *Freed from the Real* the mana comes out even, but the promises pile up: they are separate delayed
   triggers (603.7), and all of them meet the same next creature spell. *Walking Ballista* for X = 0 finishes it.
+  Stop with Yuna untapped: one last tap gives a mana of any colour for the creature, and one more promise. Her mana isn't required, though: *casting* the creature uses the promises up, whatever pays for it.
 - **A sum that only shrinks towards zero** isn't endless, only long: each round costs a little more, or needs a card from your library.
 
 ### Swapping parts: how new combos are found
