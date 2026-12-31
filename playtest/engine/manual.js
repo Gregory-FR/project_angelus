@@ -56,6 +56,7 @@ export const manualMethods = {
       case 'stackOrder': { const k = this.s.zones.stack, want = m.order.map(Number); if (want.length !== k.length || want.some(i => !k.includes(i))) fail('That isn\'t the same stack.'); this.s.zones.stack = want; this.dirty(); say(`${by} reorders the stack.`); return; }
       case 'counterSpell': yield* this.counterIt(need(m.id).id); return;
       case 'reveal': say(`${by} reveals ${[].concat(m.id).map(i => this.name(need(i).id)).join(', ')}.`); return;
+      case 'run': if (typeof m.run !== 'function') fail('Only the trigger spotter can do that.'); yield* m.run(this); return;
       case 'step': case 'note': say(String(m.text || '').slice(0, 300)); return;
       default: fail('I don\'t know that action.');
     }

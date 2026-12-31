@@ -1,0 +1,128 @@
+// Looks at two pictures of a table, before and after, and works out which abilities triggered in between.
+// It looks for the shortest story ("Ben casts Blood Artist", "Ana's Solemn dies") that turns the first picture into the
+// second when the rules engine plays it out. The triggers are the ones that went off in that story.
+//
+// A picture ("frame"): { cards: [{name, who, tapped?, token?, pt?, types?, colors?, counters?, attacking?}], life: [..],
+//   on?: which card in the list it's attached to, grave?: [[names]], hand?: [n], step?, active? }     Everything with a ? may be missing: a camera doesn't always see it.
+import { Game } from '../engine/game.js';
+import { autoAnswer } from '../engine/auto.js';
+import { tokenDef, makeDefs } from '../engine/oracle.js';
+const STEPS = ['untap', 'upkeep', 'draw', 'main1', 'beginCombat', 'attackers', 'blockers', 'damage', 'endCombat', 'main2', 'end', 'cleanup'];
+const key = c => `${c.name}|${c.who}`, count = l => { const m = new Map(); for (const k of l) m.set(k, (m.get(k) || 0) + 1); return m; };
+/** What the second bag has more of than the first. */
+const more = (a, b) => { const x = count(a), out = []; for (const [k, n] of count(b)) for (let i = x.get(k) || 0; i < n; i++) out.push(k); return out; };
+const seed = n => () => (n = (n * 1103515245 + 12345) % 2147483648) / 2147483648;
+
+/** What a table looks like now, as a frame. see: which of the optional things are visible. */
+export function look(g, see = { grave: true, hand: true, step: true, counters: true, pt: true }) {
+  const s = g.s, row = [...g.field().values()], f = { cards: row.map(c => { const o = g.obj(c.id), t = !!c.token; return { name: c.name, who: c.controller, tapped: !!o.tapped, token: t, on: o.attachedTo != null ? (typeof o.attachedTo === 'string' ? o.attachedTo : row.findIndex(x => x.id === o.attachedTo)) : null, attacking: o.attacking != null ? (typeof o.attacking === 'string' ? +o.attacking.slice(1) : g.ch(o.attacking)?.controller) : null, ...(t ? { types: c.types, subtypes: c.subtypes, colors: c.colors, pt: [c.printedPower ?? o.def.power, o.def.toughness], text: o.def.text } : {}), ...(see.counters ? { counters: Object.fromEntries(Object.entries(o.counters).filter(x => x[1])) } : {}) }; }), life: s.players.map(p => p.life) };
+  if (see.grave) f.grave = s.players.map(p => p.graveyard.map(i => g.obj(i).def.name)); if (see.hand) f.hand = s.players.map(p => p.hand.length); if (see.step) { f.step = s.step; f.active = s.active; } return f;
+}
+function build(f, find) {
+  const n = f.life.length, blank = { n: 'Wastes', t: 'Basic Land', o: '', i: '' }; let filler; try { filler = find('Wastes'); } catch { filler = blank; }
+  return new Game({
+    players: f.life.map((life, i) => ({ name: 'P' + i, deck: [], life })), seed: 1, first: f.active ?? 0, mulligans: false, shuffle: false, startStep: 'main1',
+    setup(g) {
+      for (let i = 0; i < n; i++) { for (let k = 0; k < 15; k++) g.newCard(filler, i, 'library'); for (let k = 0; k < Math.max(3, f.hand?.[i] ?? 3); k++) g.newCard(filler, i, 'hand'); for (const c of f.grave?.[i] || []) { const d = find(c); if (d) g.newCard(d, i, 'graveyard'); } }
+      const ids = []; for (const c of f.cards) {
+        const d = c.token ? null : find(c.name), id = g.newCard(d || filler, c.who, 'battlefield'), o = g.obj(id); ids.push(id); o.since = -2; o.tapped = !!c.tapped; if (c.attacking != null) o.attacking = 'p' + c.attacking;
+        if (!d) { o.def = tokenDef({ name: c.name, types: c.types || ['creature'], subtypes: c.subtypes || [], colors: c.colors, power: c.pt?.[0] ?? 1, toughness: c.pt?.[1] ?? 1, text: c.text }); o.defs = [o.def]; o.token = !!c.token; }
+        o.counters = { ...(o.def.loyalty ? { loyalty: o.def.loyalty } : {}), ...(c.counters || {}) };
+      }
+      f.cards.forEach((c, i) => { if (c.on != null && c.on !== -1) g.obj(ids[i]).attachedTo = typeof c.on === 'string' ? c.on : ids[c.on] ?? null; });
+    },
+  });
+}
+/** Plays the story from the first picture. Returns the game, its triggers and what the table looks like then. */
+function play(f, story, find, want) {
+  const g = build(f, find), rnd = seed(7), start = g.s.log.length; let n = 0;
+  const gone = more(want.cards.map(key), f.cards.map(key)).map(k => k.split('|')), hurt = f.life.map((l, i) => want.life[i] < l);
+  const drain = () => {
+    while (g.decision && !g.s.over && n++ < 300 && (g.s.zones.stack.length || g.decision.kind !== 'priority')) {
+      const q = g.decision; let a = null;
+      if (q.kind === 'priority') a = { do: 'pass' };
+      else if (q.kind === 'attack') a = { attacks: {} }; else if (q.kind === 'block') a = { blocks: {} };
+      else if (q.kind === 'choose' && q.what === 'may') a = { pick: [q.options[0].key] };
+      else if (q.kind === 'choose' && ['target', 'sacrifice'].includes(q.what)) { const fit = q.options.filter(o => o.player !== undefined ? hurt[o.player] : gone.some(([m, w]) => m === g.name(o.id) && (g.obj(o.id)?.zone !== 'battlefield' || +w === g.ch(o.id).controller))); const l = [...fit, ...q.options.filter(o => !fit.includes(o))].slice(0, Math.max(q.min, Math.min(q.max, fit.length || (q.min ? 0 : 0)))); a = { pick: l.map(o => o.key) }; }
+      try { g.answer(a || autoAnswer(g, rnd)); } catch { try { g.answer(autoAnswer(g, rnd)); } catch { return; } }
+    }
+  };
+  const run = fn => { if (g.s.over || !g.decision) return; try { g.answer({ manual: { op: 'run', run: fn } }); } catch (e) { if (globalThis.process?.env.SPOTBUG) console.error(e.stack.split('\n').slice(0, 3).join(' ')); return; } drain(); };
+  const on = (name, who, zone = 'battlefield') => zone === 'battlefield' ? [...g.field().values()].filter(c => c.name === name && c.controller === who).map(c => c.id) : g.player(who)[zone].filter(i => g.obj(i).def.name === name);
+  for (const p of f.attacked || []) { (g.s.did[p] ||= {}).attacked = 1; (g.s.did[p]).cast = 1; }
+  drain();
+  for (const t of story) {
+    if (t.do === 'step') run(function* () { g.s.active = t.active; g.s.step = t.step; g.stepTriggers(t.step); });
+    if (t.do === 'cast') run(function* () { const id = g.newCard(find(t.name), t.who, 'hand'); g.dirty(); if (!(yield* g.cast(t.who, id, { free: true }))) yield* g.moveAll([{ id, to: 'battlefield', controller: t.who }]); });
+    if (t.do === 'arrive') run(function* () { const ids = []; for (let k = 0; k < t.n; k++) ids.push(t.from === 'graveyard' && on(t.name, t.who, 'graveyard')[k] || g.newCard(find(t.name), t.who, t.from || 'hand')); g.dirty(); yield* g.moveAll(ids.map(id => ({ id, to: 'battlefield', controller: t.who }))); });
+    if (t.do === 'token') run(function* () { const c = t.card; yield* g.makeTokens(t.who, tokenDef({ name: c.name, types: c.types || ['creature'], subtypes: c.subtypes || [], colors: c.colors, power: c.pt?.[0] ?? 1, toughness: c.pt?.[1] ?? 1, text: c.text }), t.n, {}); });
+    if (t.do === 'leave') run(function* () { const m = []; for (const x of t.list) { const free = on(x.name, x.who).filter(i => !m.some(y => y.id === i)); if (free.length) m.push({ id: free[0], to: x.to, ...(t.sac ? { cause: 'sacrifice', silent: true } : {}) }); } if (m.length) { if (t.sac) for (const w of new Set(t.list.map(x => x.who))) yield* g.sacrificeThese(w, m.filter(y => g.ch(y.id)?.controller === w).map(y => y.id)); else yield* g.moveAll(m); } });
+    if (t.do === 'attack') run(function* () { const at = []; for (const x of t.list) { const id = on(x.name, x.who).find(i => !at.some(y => y[0] === i)); if (id != null) at.push([id, 'p' + x.at]); } if (!at.length) return; g.s.active = t.who; (g.s.combat ||= { blocked: {} }).declared = true; for (const [id, d] of at) { g.obj(id).attacking = d; } g.tapAll(at.map(x => x[0])); g.dirty(); const all = at.map(x => x[0]); g.fire([{ type: 'youAttack', player: t.who, ids: all, defending: +at[0][1].slice(1) }, ...at.map(([id, d]) => ({ type: 'attacks', id, ch: g.ch(id), defending: +d.slice(1), to: d, total: all.length, all }))]); });
+    if (t.do === 'hit') run(function* () { const hits = []; for (const x of t.list) { const c = [...g.field().values()].find(c => c.name === x.name && c.controller === x.who && g.obj(c.id).attacking === 'p' + t.to && !hits.some(h => h.source.id === c.id)); if (c) hits.push({ source: c, to: 'p' + t.to, n: Math.max(0, c.power), combat: true }); } if (hits.length) yield* g.damage(hits); });
+    if (t.do === 'mana') run(function* () { const ev = []; for (const x of t.list) { const c = [...g.field().values()].find(c => c.name === x.name && c.controller === x.who && !g.obj(c.id).tapped); if (c) { g.obj(c.id).tapped = true; g.dirty(); ev.push({ type: 'tapped', id: c.id }, { type: 'tappedForMana', id: c.id, player: x.who, ch: c, amount: 1 }); } } if (ev.length) g.fire(ev); yield* []; });
+    if (t.do === 'life') run(function* () { if (t.n > 0) yield* g.gainLife(t.who, t.n); else yield* g.loseLife([{ player: t.who, n: -t.n }]); });
+    if (t.do === 'counters') run(function* () { const id = on(t.name, t.who)[0]; if (id != null) yield* g.addCounters([{ to: id, kind: t.kind, n: t.n }], { by: t.who }); });
+  }
+  const seen = look(g), log = g.s.log.slice(start).filter(l => l.trigger);
+  // "target card in a graveyard" when the camera can't see the graveyard: it did trigger, and probably had a target
+  if (!f.grave) for (const l of g.s.log.slice(start)) { const m = l.rule === '603.3d' && l.text.match(/^(.+)'s ability has no legal target/), c = m && find(m[1]), a = c && makeDefs(c)[0].abilities.find(a => a.kind === 'triggered' && /graveyard/.test(a.text) && a.effect?.targets.length), who = m && [...g.field().values()].find(x => x.name === m[1])?.controller; if (a) log.push({ player: who ?? null, text: `${m[1]} triggers: ${a.text.replaceAll('~', m[1])}`, cause: 'it seems' }); }
+  return { g, seen, triggers: log.map(l => ({ who: l.player, name: l.text.slice(0, l.text.indexOf(' triggers: ')), text: l.text.slice(l.text.indexOf(' triggers: ') + 11), cause: l.cause })) };
+}
+/** How far apart two pictures are. */
+function apart(a, b) {
+  let d = 0; const x = a.cards.map(key), y = b.cards.map(key); d += more(x, y).length + more(y, x).length;
+  a.life.forEach((l, i) => { const k = Math.abs(l - b.life[i]); d += k ? 0.5 + Math.min(1.5, k * 0.25) : 0; });
+  if (a.cards[0]?.counters && b.cards[0]?.counters) { const c = f => f.cards.flatMap(c => Object.entries(c.counters || {}).flatMap(([k, n]) => Array(Math.min(20, Math.max(0, n))).fill(`${key(c)}|${k}`))); d += (more(c(a), c(b)).length + more(c(b), c(a)).length) * 0.2; }
+  if (a.grave && b.grave) { const c = f => f.grave.flatMap((l, i) => l.map(n => n + '|' + i)); d += (more(c(a), c(b)).length + more(c(b), c(a)).length) * 0.2; }
+  return d;
+}
+const COST = 0.35, RANK = ['step', 'mana', 'cast', 'arrive', 'token', 'attack', 'hit', 'leave', 'counters', 'life'];
+const order = s => [...s].sort((a, b) => RANK.indexOf(a.do) - RANK.indexOf(b.do) || (a.i ?? 0) - (b.i ?? 0));
+
+/** before, after: frames. find: name -> card, or null. Returns { story, triggers: [{name, who, text, times}], left: how much stays unexplained }. */
+export function spot(before, after, find, { most = 90, said = [] } = {}) {
+  const parts = [], firm = [], P = after.life.length, byKey = l => { const m = new Map(); for (const c of l) m.set(key(c), c); return m; }, A = byKey(after.cards), is = (n, t) => { const c = find(n); return !!c && new RegExp(t, 'i').test(c.f[0].t); };
+  if (after.step && before.step && (after.step !== before.step || after.active !== before.active)) { let i = STEPS.indexOf(before.step), a = before.active; for (let k = 0; k < 40 && !(STEPS[i] === after.step && a === after.active); k++) { i++; if (i >= STEPS.length) { i = 0; a = (a + 1) % P; } firm.push({ do: 'step', step: STEPS[i], active: a, i: k }); } }
+  const lostGrave = before.grave && after.grave ? before.grave.map((l, i) => count(more(after.grave[i], l))) : null, newGrave = lostGrave ? before.grave.map((l, i) => count(more(l, after.grave[i]))) : null;
+  for (const [k, n] of count(more(before.cards.map(key), after.cards.map(key)))) {
+    const c = A.get(k); if (c.token || !find(c.name)) { parts.push({ do: 'token', who: c.who, card: c, n }); for (let j = 1; j < Math.min(n, 4); j++) parts.push({ do: 'token', who: c.who, card: c, n: j, alt: k }); continue; }
+    const from = lostGrave?.[c.who].get(c.name) ? 'graveyard' : 'hand'; if (from === 'graveyard' || is(c.name, 'land') || n > 1) firm.push({ do: 'arrive', name: c.name, who: c.who, n, from }); else { const t = { do: 'cast', name: c.name, who: c.who }, u = { do: 'arrive', name: c.name, who: c.who, n, from }; t.swap = u; u.swap = t; firm.push(t); }
+  }
+  newGrave?.forEach((m, who) => { for (const [name, n] of m) if (is(name, 'instant|sorcery')) for (let k = 0; k < n; k++) firm.push({ do: 'cast', name, who, i: -1 }); });
+  for (const name of said) if (is(name, 'instant|sorcery') && !firm.some(t => t.name === name)) for (let who = 0; who < P; who++) parts.push({ do: 'cast', name, who, i: -1 });
+  const gone = more(after.cards.map(key), before.cards.map(key)).map(k => { const [name, w] = k.split('|'), who = +w; const up = newGrave ? newGrave.some(m => m.get(name)) : true; return { name, who, to: up || !find(name) ? 'graveyard' : 'exile' }; });
+  if (gone.length && gone.length < 4) parts.push({ do: 'leave', list: gone, sac: true, alt: 'sac' });
+  if (gone.length) { parts.push({ do: 'leave', list: gone }); if (gone.length > 1) { for (const w of new Set(gone.map(x => x.who))) parts.push({ do: 'leave', list: gone.filter(x => x.who === w) }); const seen = new Set(); for (const x of gone) if (!seen.has(key(x)) && seen.size < 6) { seen.add(key(x)); parts.push({ do: 'leave', list: [x] }); } } }
+  // lands that got tapped, as far as anything on the table cares
+  { const w = count(after.cards.filter(c => c.tapped).map(key)), l = []; for (const c of before.cards.filter(c => c.tapped)) if (w.get(key(c))) w.set(key(c), w.get(key(c)) - 1); for (const [k, n] of w) { const [name, who] = k.split('|'); if (n > 0 && is(name, 'land')) for (let i = 0; i < n; i++) l.push({ name, who: +who }); } if (l.length && [...before.cards, ...after.cards].some(c => /\btap(ped|s)?\b[^.]*for mana/i.test(JSON.stringify(find(c.name) || '')))) firm.push({ do: 'mana', list: l }); }
+  // without a turn marker: a row that untaps means that player's turn began; other steps are guesses that have to earn their place
+  if (!after.step) for (let i = 0; i < P; i++) {
+    const t = f => f.cards.filter(c => c.who === i && c.tapped).length, woke = t(before) > 1 && !t(after); if (woke) for (const [k, st] of ['upkeep', 'draw', 'main1'].entries()) firm.push({ do: 'step', step: st, active: i, i: k });
+    for (const [k, st] of ['upkeep', 'draw', 'beginCombat', 'end'].entries()) if (!woke || k > 1) parts.push({ do: 'step', step: st, active: i, i: k + 5, guess: true });
+  }
+  const at = after.cards.filter(c => c.attacking != null), was = count(before.cards.filter(c => c.attacking != null).map(key)); const now = at.filter(c => { const n = was.get(key(c)) || 0; if (n) was.set(key(c), n - 1); return !n; }); if (now.length) firm.push({ do: 'attack', who: now[0].who, list: now.map(c => ({ name: c.name, who: c.who, at: c.attacking })) });
+  for (let i = 0; i < P; i++) if (after.life[i] < before.life[i]) { const l = before.cards.filter(c => c.attacking === i); if (l.length) { if (l.length < 6) for (let b = 1; b < 1 << l.length; b++) parts.push({ do: 'hit', to: i, list: l.filter((_, k) => b >> k & 1), alt: 'hit' + i }); else parts.push({ do: 'hit', to: i, list: l }); } }
+  let tries = 0; const memo = new Map(), look1 = s => { const o = order(s), k = JSON.stringify(o.map(({ swap, ...t }) => t)); if (memo.has(k)) return memo.get(k); tries++; const r = play(before, o, find, after), v = { story: o, r, cost: apart(r.seen, after) + COST * o.filter(t => !['step', 'attack', 'mana'].includes(t.do)).length + o.filter(t => t.guess).length * 0.4 - Math.min(3, new Set(r.triggers.map(t => t.name)).size) * 0.03 }; memo.set(k, v); return v; };
+  let best = look1(firm);
+  for (let going = true; going && tries < most;) {
+    going = false; const s = best.story, next = [];
+    for (const t of s) if (!['attack', 'mana'].includes(t.do) && (t.do !== 'step' || t.guess)) { next.push(s.filter(x => x !== t)); if (t.swap) next.push([...s.filter(x => x !== t), t.swap]); }
+    const useful = parts.filter(t => !s.includes(t)); for (const t of useful) next.push([...s.filter(x => !(t.alt && x.alt === t.alt)), t]);
+    best.r.seen.life.forEach((l, i) => { const d = after.life[i] - l; if (d) { const old = s.find(x => x.do === 'life' && x.who === i); next.push([...s.filter(x => x !== old), { do: 'life', who: i, n: (old?.n || 0) + d }]); } });
+    let win = null; for (const c of next) { if (tries >= most) break; const v = look1(c); if (v.cost < (win || best).cost - 1e-9) win = v; } if (win) { best = win; going = true; }
+  }
+  const m = new Map(); for (const t of best.r.triggers) { const k = `${t.name}|${t.who}|${t.text}`; m.has(k) ? m.get(k).times++ : m.set(k, { ...t, times: 1 }); }
+  return { story: best.story.map(({ swap, ...t }) => t), triggers: [...m.values()], left: apart(best.r.seen, after), tries, seen: best.r.seen };
+}
+
+/** Goes through a film picture by picture and remembers who attacked this turn. next(frame) -> what spot() says, or null for the first. */
+export class Spotter {
+  constructor(find, options) { this.find = find; this.options = options; this.last = null; this.attacked = new Set(); }
+  next(frame, more) {
+    const before = this.last; this.last = frame; if (!before) return null;
+    if (before.active !== undefined && before.active !== frame.active) this.attacked.clear();
+    for (const c of before.cards) if (c.attacking != null) this.attacked.add(c.who);
+    const r = spot({ ...before, attacked: [...this.attacked] }, frame, this.find, { ...this.options, ...more });
+    if (before.active === undefined) { const w = r.story.find(t => t.do === 'step' && t.step === 'upkeep'); if (w) this.attacked.clear(); } return r;
+  }
+}
