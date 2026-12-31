@@ -1,0 +1,583 @@
+# Magic: The Gathering, learned properly
+
+This file teaches the game. Read it top to bottom to learn to play, or jump to a part to settle a question.
+It is written for two readers: a person who has never played, and a Claude session that is about to build or
+check something that must follow the rules.
+
+This repository is meant to become a playtest simulator that enforces the rules. Nothing of it is built yet; for now
+it holds this guide.
+
+- **Parts 1 to 3** are enough to play a real game.
+- **Parts 4 to 10** are how the rules work underneath.
+- **Part 11** is a list of traps, most of them mistakes that are easy to make even when you know the rules.
+- **Part 12** is what a program that enforces the rules has to do.
+
+Numbers in brackets, like (601.2), point to the official Comprehensive Rules. This guide follows the edition
+effective **6 November 2026**. Rule numbers move between editions, so check the edition before trusting a number.
+
+**How to use this when answering a rules question (Claude, this is for you):**
+
+1. Read the actual card text. Never answer from memory of a card; look up its current Oracle wording.
+2. Find the rule and read it. This guide is a map; the Comprehensive Rules are the authority.
+3. If a card contradicts a rule, the card wins (101.1). If one effect says "can" and another says "can't",
+   "can't" wins (101.2).
+4. Say when you are unsure. A confident wrong ruling is worse than "let me check".
+
+---
+
+## 1. The game in five minutes
+
+Each player is a wizard with a **library** (their deck), a **hand** of cards and **20 life** (40 in Commander).
+You play **lands**, tap them for **mana**, and spend mana to cast **spells**. Creatures stay on the table and attack.
+
+**You lose when** (104.3):
+
+- your life is 0 or less;
+- you had to draw from an empty library;
+- you have 10 or more poison counters;
+- a card says so, or you concede;
+- in Commander, one single commander has dealt you 21 or more combat damage over the game.
+
+The last player left wins. If you would win and lose at the same moment, you lose (104.3f).
+
+### Colours and mana
+
+| Symbol | Colour | Basic land | Usually about |
+|---|---|---|---|
+| {W} | White | Plains | Small armies, life, order, removal with conditions |
+| {U} | Blue | Island | Drawing cards, countering spells, flying |
+| {B} | Black | Swamp | Killing creatures, discard, power at a price |
+| {R} | Red | Mountain | Direct damage, speed, chaos |
+| {G} | Green | Forest | Big creatures, extra mana |
+
+- A cost like **{2}{G}** means one green mana plus two mana of any type. The number is *generic* mana.
+- **{C}** in a cost needs *colourless* mana specifically. That is different from generic (107.4).
+- **{X}** is a number you choose as you cast. **{W/U}** can be paid either way. **{W/P}** is one white mana or 2 life.
+- **{T}** means "tap this". A card turned sideways is tapped and can't be tapped again until it untaps.
+- **Mana value** is the total of the mana cost: {2}{G} is 3. X counts as 0 everywhere except on the stack.
+- Unspent mana disappears at the end of every step and phase (500.5).
+
+### Setting up
+
+1. Decide who goes first. Shuffle. Draw seven cards.
+2. **Mulligan:** if you dislike your hand, shuffle it back, draw seven again, then put one card on the bottom for
+   each mulligan you have taken (103.5). In multiplayer games the first one is free (103.5c). Players announce in turn
+   order, then all mulligans happen together.
+3. In a two-player game, whoever goes first **skips their first draw** (103.8a). In multiplayer nobody does.
+
+### Deck rules
+
+| | Constructed | Limited (draft, sealed) | Commander |
+|---|---|---|---|
+| Deck size | 60 or more | 40 or more | exactly 100, commander included |
+| Copies of a card | up to 4 | as many as you opened | 1 |
+| Basic lands | any number | any number | any number |
+| Starting life | 20 | 20 | 40 |
+
+A rough start: 17 lands in 40 cards, 24 in 60, 36 to 38 in a 100-card Commander deck. That is advice, not a rule.
+
+---
+
+## 2. The cards
+
+**Permanents** stay on the battlefield. Instants and sorceries do their thing and go to the graveyard.
+
+| Type | When you may play it | What it does |
+|---|---|---|
+| **Land** | Your main phase, stack empty, one a turn | Makes mana. It is *played*, not cast; nobody can respond to it (305) |
+| **Creature** | Your main phase, stack empty | Attacks and blocks. Has power/toughness, such as 4/3 (302) |
+| **Artifact** | Same | An object. *Equipment* attaches to creatures; *Vehicles* become creatures when crewed (301) |
+| **Enchantment** | Same | A lasting effect. An *Aura* is attached to something; a *Saga* tells a story in chapters (303) |
+| **Planeswalker** | Same | Has loyalty and loyalty abilities: one a turn, on your turn, at sorcery speed (306, 606) |
+| **Battle** | Same | Has defense counters. A *Siege* is protected by an opponent, and you attack it (310) |
+| **Sorcery** | Same | One effect (307) |
+| **Instant** | Any time you have priority | One effect, at any time (304) |
+| **Kindred** | With its other type | Lets a noncreature card have creature types (308) |
+
+**Flash** lets a card be played whenever you could cast an instant. "At **sorcery speed**" means: your main phase, the stack is
+empty, you have priority (307.5).
+
+**Supertypes.** *Legendary*: if you control two with the same name, you keep one and the other goes to the graveyard
+(704.5j). *Basic*: a basic land. A land can have the type Forest without being basic.
+
+**Reading a card's text.** Four kinds of ability, and the punctuation tells you which:
+
+- **Spell ability**: the instructions on an instant or sorcery.
+- **Activated**: has a colon. `cost: effect`. You choose to use it, whenever you have priority unless it says otherwise.
+- **Triggered**: starts with *when*, *whenever* or *at*. It happens by itself.
+- **Static**: a plain statement, always true while it applies. "Other Elves you control get +1/+1."
+
+**Summoning sickness** (302.6). A creature can't attack, or use abilities with {T} or {Q} in the cost, unless you have controlled
+it without a break since your most recent turn *began*. Haste ignores this. It only affects creatures, and it can block right away.
+Abilities without a tap symbol work immediately.
+
+**The zones** (400): library, hand, battlefield, graveyard, stack, exile, command. A card that changes zones becomes a **new
+object** with no memory of what it was (400.7). Counters, damage, Auras and "until end of turn" effects are all gone.
+Cards always go to their **owner's** hand, library or graveyard, whoever controlled them (400.3).
+
+---
+
+## 3. A turn
+
+| Phase | Step | What happens |
+|---|---|---|
+| **Beginning** | Untap (502) | Phasing, day/night, then untap everything. **Nobody gets priority** |
+| | Upkeep (503) | "At the beginning of your upkeep" abilities |
+| | Draw (504) | Draw a card, then priority |
+| **First main** | (505) | Lands, creatures, sorceries and so on. Sagas get their lore counter first |
+| **Combat** | Beginning (507) | Last chance to tap attackers down before they attack |
+| | Declare attackers (508) | Attackers chosen and tapped |
+| | Declare blockers (509) | Blocks chosen |
+| | Combat damage (510) | Damage dealt all at once. There are two of these steps if first or double strike is involved |
+| | End of combat (511) | "At end of combat" abilities |
+| **Second main** | (505) | Same as the first |
+| **Ending** | End step (513) | "At the beginning of the end step" abilities |
+| | Cleanup (514) | Discard down to seven, then damage wears off and "until end of turn" ends together. Normally no priority |
+
+A step ends only when everybody passes in a row **with the stack empty** (500.2).
+
+### Combat, step by step
+
+1. **Attack.** Choose untapped creatures that aren't summoning sick. Each one attacks a player, a planeswalker or a battle.
+   They tap, unless they have vigilance. Tapping isn't a cost.
+2. **Block.** The defending player assigns untapped creatures. One creature blocks one attacker. Several may gang up on
+   the same attacker.
+3. **Damage.** An unblocked attacker hits what it attacked. A blocked one and its blockers hit each other. All at once.
+4. A creature with damage equal to or above its toughness is destroyed.
+
+Things people get wrong:
+
+- **Once blocked, always blocked.** If the blocker disappears, the attacker still deals no damage to the player, unless it has
+  trample (510.1c, 702.19d).
+- **There is no damage order any more.** With several blockers, the attacker's controller splits the damage as they
+  like (510.1c). Older guides say you must line the blockers up. That rule is gone.
+- Tapping or killing the *source* after blocks doesn't undo the block. A tapped blocker still deals damage (506.4b).
+- A creature forced to attack "if able" doesn't have to attack if attacking has a cost, even a cost of {0} (508.1d).
+- Something put onto the battlefield *attacking* was never *declared* as an attacker, so "whenever this attacks" doesn't
+  trigger (508.3a).
+
+### The words you'll see all the time
+
+| Keyword | Meaning |
+|---|---|
+| **Flying** / **Reach** | Only flying or reach can block flying. Flyers can block anything (702.9, 702.17) |
+| **Trample** | Assign lethal damage to the blockers, the rest may go through (702.19) |
+| **First strike** / **Double strike** | Hits in an earlier damage step / hits in both (702.7, 702.4) |
+| **Deathtouch** | Any damage to a creature destroys it. 1 damage counts as lethal, so it's superb with trample (702.2) |
+| **Lifelink** | Damage it deals also gains you that much life. It isn't a trigger (702.15) |
+| **Vigilance** | Attacking doesn't tap it (702.20) |
+| **Haste** | No summoning sickness (702.10) |
+| **Menace** | Needs two or more blockers (702.111) |
+| **Defender** | Can't attack (702.3) |
+| **Hexproof** | Opponents can't target it. You still can (702.11) |
+| **Shroud** | Nobody can target it (702.18) |
+| **Ward** | When an opponent targets it, their spell is countered unless they pay (702.21) |
+| **Indestructible** | "Destroy" and lethal damage do nothing. Sacrifice, exile and toughness 0 still work (702.12) |
+| **Protection from X** | **DEBT**: X can't **D**amage, **E**nchant or **E**quip, **B**lock or **T**arget it (702.16) |
+| **Prowess** | +1/+1 until end of turn whenever you cast a noncreature spell (702.108) |
+| **Infect** / **Toxic** | Infect: damage gives players poison counters and creatures -1/-1 counters. Toxic N: combat damage to a player also gives N poison counters (702.90, 702.164) |
+| **Wither** | Damages creatures with -1/-1 counters (702.80) |
+
+And the verbs (701):
+
+| Verb | Meaning |
+|---|---|
+| **Destroy** | To the graveyard. Indestructible and regeneration stop it |
+| **Sacrifice** | You put your own permanent in the graveyard. It isn't destroying, so nothing saves it |
+| **Exile** | To the exile zone |
+| **Counter** | A spell or ability on the stack is stopped; no effect |
+| **Mill** | Top cards of a library go to the graveyard. It isn't drawing |
+| **Scry N** | Look at the top N; any to the bottom, the rest back on top |
+| **Surveil N** | Look at the top N; any to the graveyard, the rest back on top |
+| **Fight** | Two creatures deal damage equal to their power to each other. It isn't combat damage |
+| **Discard** | From hand to graveyard |
+| **Proliferate** | Choose any players and permanents with counters; add one more of each kind they have |
+
+---
+
+## 4. Priority and the stack: the heart of the game
+
+**The stack** is a pile. Spells and abilities go on top. The top one resolves first: last in, first out (405).
+
+**Priority** is permission to act (117). The player whose turn it is gets it first. With priority you either do something or pass.
+When **all** players pass in a row, the top of the stack resolves, or, if the stack is empty, the step ends. After each resolution
+the active player gets priority again (117.3b). After you cast something, *you* get priority again first (117.3c).
+
+**Worked example.** Ana has a 2/2 creature and casts a spell giving it +3/+3. Ben responds with a spell dealing 2 damage to it.
+
+1. Stack: boost at the bottom, damage on top.
+2. Both pass. The damage resolves first: the 2/2 has 2 damage and dies.
+3. The boost has no legal target left, so it doesn't resolve.
+
+Had Ana waited for Ben's damage spell and answered with the boost, the creature would have been 5/5 when the damage came. **Respond last
+when you can.**
+
+**What does not use the stack**, so nobody can respond: playing a land and other special actions (116), mana abilities (605),
+turn-based actions such as drawing for the turn, state-based actions (704), and static abilities (405.6).
+
+**Before anyone gets priority**, this happens every time (117.5):
+
+1. Check state-based actions. If any happened, check again, until none do.
+2. Put waiting triggered abilities on the stack.
+3. Repeat both until nothing happens. Then the player gets priority.
+
+### Casting a spell, in order (601.2)
+
+1. Put the card on the stack.
+2. Choose modes, X, and alternative or additional costs such as kicker. Only one alternative cost; any number of additional ones.
+3. Choose targets.
+4. Decide how to divide damage or counters. The division is **locked in here**.
+5. Check it's legal.
+6. Work out the total cost: mana cost or alternative cost, plus increases, minus reductions. Then it is **locked in**.
+7. Activate mana abilities.
+8. Pay.
+9. Now it is *cast*. "Whenever you cast" abilities trigger.
+
+Because the cost is fixed in step 6 and paid in step 8, you can sacrifice the very creature that made the spell cheaper.
+Because legality is checked in step 5, the thing that allowed you to cast it may leave in step 7.
+Activating an ability follows the same steps (602.2).
+
+### Targets (115)
+
+- It's a target only if the text says **target**, or it's an Aura spell or a keyword that says so (equip, for example).
+- Targets are chosen on casting and checked again on resolution. If **all** are illegal, the spell doesn't resolve and nothing on it
+  happens, card draw included. If **some** are illegal, the rest still happens (608.2b).
+- "Choose a creature" without *target* is chosen on resolution, and hexproof doesn't stop it.
+- An Aura that is *put* onto the battlefield, rather than cast, doesn't target. It can land on a hexproof creature (303.4f).
+
+### Resolving (608.2)
+
+Follow the instructions in the order written. Nobody gets priority halfway. Numbers such as "for each creature" are counted
+once, on resolution (608.2h). If something is gone, use its **last known information**: how it was when it left.
+
+### Mana abilities (605.1a)
+
+An activated ability is a mana ability if it has no target, could add mana, isn't a loyalty ability, and neither its cost nor its effect moves
+a card to or from a library. Mana abilities resolve at once, and may be used in the middle of casting or whenever a payment is asked for.
+
+---
+
+## 5. Triggered abilities (603)
+
+- They trigger by themselves, then **wait**. They go on the stack the next time a player would get priority. So a trigger in the middle of
+  a resolving spell waits until that spell is completely finished.
+- Several at once: the active player puts theirs on in any order they like, then each other player in turn order (603.3b).
+  The last player's resolve first. This turn order rule is called **APNAP**: active player, non-active player.
+- Killing the source doesn't stop an ability already on the stack (113.7a).
+- "You may pay" is decided on resolution, not when it triggers.
+- **Intervening if.** "When X, **if** Y, do Z" checks Y twice: when it triggers and on resolution. False either time means nothing
+  happens (603.4). An "if" elsewhere in the text is checked only on resolution.
+- A trigger with a target needs one chosen when it goes on the stack. No legal target, no ability.
+
+**What the ability sees** (603.10). Most triggers look at the game just **after** the event. So if a permanent arrives that removes all abilities, the
+abilities are already gone when the game asks what triggered.
+
+Some **look back** to just **before** it: leaves-the-battlefield, dies, sacrifice, leaves a graveyard, countered, loses the game. So:
+
+- Two creatures that die together both see each other die.
+- "Whenever a creature without flying dies" checks whether it had flying just before it died.
+- A discard trigger does *not* look back.
+
+**Enters versus "as enters".** "**When** this enters" is a trigger and uses the stack. "This enters **with**", "**as** this enters" and "enters tapped" are
+replacement effects. They don't use the stack and nobody can respond.
+
+---
+
+## 6. State-based actions (704)
+
+The game's housekeeping. Checked every time a player would get priority, all applied together, and never on the stack:
+
+- player at 0 life, 10 poison, or drew from an empty library: loses;
+- creature with toughness 0 or less: to the graveyard. **Not destroyed**, so indestructible doesn't help;
+- creature with lethal damage, or any damage from deathtouch: destroyed;
+- planeswalker with loyalty 0, battle with defense 0: to the graveyard;
+- legend rule;
+- Aura on nothing or on something illegal: to the graveyard. Equipment just falls off and stays;
+- +1/+1 and -1/-1 counters on the same permanent cancel in pairs;
+- a token outside the battlefield stops existing. It did die first, so "dies" triggers happen;
+- a Saga that has finished its last chapter is sacrificed;
+- in Commander: 21 commander damage, and moving a commander from graveyard or exile to the command zone if you wish.
+
+They are **not** checked in the middle of a resolving spell. A creature can go to 0 toughness and back within one resolution
+and live.
+
+---
+
+## 7. Damage and life (119, 120)
+
+- Damage to a **player** is loss of life. To a **creature**, it's marked until cleanup. To a **planeswalker**, it removes loyalty. To a **battle**,
+  defense. If something is both a creature and a planeswalker, both happen.
+- Toughness doesn't go down from damage. A 4/4 with 3 damage is still a 4/4. That's why a -1/-1 kills it.
+- "Lose life" and "pay life" aren't damage. Preventing damage doesn't stop them.
+- 0 damage isn't damage at all; nothing triggers (614.7a).
+- **Excess damage** is worked out *before* effects that double or prevent damage (120.4).
+- Power below 0 counts as 0 for damage, and for something like "+X/+X where X is its power" (107.1b).
+
+---
+
+## 8. Continuous effects and the layers (611, 613)
+
+When several effects change the same card, don't apply them in the order they feel right. Start with the printed card and go through the layers:
+
+| Layer | What |
+|---|---|
+| 1 | Copy effects, then face-down |
+| 2 | Who controls it |
+| 3 | Text changes |
+| 4 | Types |
+| 5 | Colours |
+| 6 | Abilities gained and lost |
+| 7a | Power/toughness defined by the card itself (such as */*) |
+| 7b | Power/toughness **set** to a value ("becomes 1/1", "base power") |
+| 7c | Power/toughness **changed** (+2/+2, counters) |
+| 7d | Power and toughness switched |
+
+Within a layer: the card's own defining abilities first, then by **timestamp**, oldest first (613.7), unless there's a **dependency**.
+
+**Example.** A 5/5 has a +1/+1 counter. Something makes it "a 1/1 with no abilities". Setting is 7b and the counter is 7c, so
+it's a **2/2**. It doesn't matter which came first.
+
+**An effect that has started keeps going** (613.6). If an effect applies in layer 4 or 5, it still applies in its later layers to the same objects, even if
+layer 6 takes away the ability it came from. So a creature saying "everything is also blue" still makes everything blue after
+it loses all abilities: colour is layer 5, losing abilities is layer 6.
+
+**Dependency** (613.8). Effect A depends on B if applying B *right now* would change whether A exists, what it applies to, or what it
+does. A then waits for B. Judge it **one step at a time against the current state**; don't chain ahead ("B would lead to C which would lead to A").
+After each effect, look again.
+
+**Who is affected?**
+
+- From a **resolved spell or ability**: the set of creatures is fixed when it resolves. Creatures arriving later get nothing (611.2c). X is
+  fixed too.
+- From a **static ability**: always whoever fits at this moment.
+
+**Lands.** Making a land "a Mountain" removes its old land types and its printed abilities, and gives it {T}: Add {R} (305.7). "In addition to its other
+types" removes nothing.
+
+---
+
+## 9. Replacement and prevention (614, 615, 616)
+
+Look for **instead**, **skip**, **enters with**, **as enters** and **prevent**. They change an event *before* it happens. The original event never
+happened, so nothing triggers on it. They must exist before the event (614.4).
+
+Several at once (616.1): the **affected player**, or the controller of the affected object, chooses the order, but in these groups:
+
+1. self-replacement (a spell changing its own effect);
+2. effects changing who controls the thing entering;
+3. effects making it enter as a copy;
+4. effects making it enter with its back face up;
+5. all others, in any order.
+
+After each one, look again at what still applies. **Each effect gets one go per event** (614.5).
+
+**Order matters.** Two counters are being placed. One effect says "plus one", another says "twice as many".
+Plus one first: (2 + 1) x 2 = 6. Doubling first: 2 x 2 + 1 = 5. The controller of the permanent picks 6.
+
+**Entering the battlefield** (614.12). To see which effects apply, imagine the permanent **as it would be on the battlefield**. If creatures there have lost
+all abilities, a creature's own "enters with counters" does nothing. A permanent's general effect ("creatures you control enter
+with...") doesn't apply to itself.
+
+**Things entering together** don't see each other in time to change how they enter. The state just before counts. So a card in the graveyard
+that helps from there still helps the others when it comes back alongside them.
+
+### A worked example: Giada and her angels
+
+*Giada, Font of Hope* (2/2 Angel) says each other Angel you control enters with an additional +1/+1 counter for each Angel you already control.
+
+| You already control | Angels counted | Your new 4/3 Angel enters with |
+|---|---|---|
+| Giada | 1 | 1 counter: **5/4** |
+| Giada and one other Angel | 2 | 2 counters: **6/5** |
+| No Giada yet | nothing applies | no counters: **4/3**. Giada arriving later doesn't add any |
+
+It's a replacement effect: no trigger, no stack, no chance to respond. Giada herself gets none ("other"). If two Angels enter at the same time, each
+counts only those already there.
+
+---
+
+## 10. Copies, tokens, and special cards
+
+**Copying** (707). A copy takes what is *printed*, plus other copy effects and "except" clauses. It doesn't take counters, damage, Auras, "until end of turn"
+changes or whether it was tapped. "Except it has haste and is exiled at end of turn" *is* copied by a copy of the copy.
+A copy of a **spell** isn't cast, so "whenever you cast" doesn't trigger (707.10).
+
+**Tokens** (111) are permanents but **not cards**. A token named after its types is called, for example, "Goblin Token".
+Treasure: {T}, sacrifice: one mana of any colour. Clue: {2}, sacrifice: draw. Food: {2}, {T}, sacrifice: gain 3 life.
+
+**Things worth knowing by kind:**
+
+| Kind | The key point | Rule |
+|---|---|---|
+| Equipment | If the creature changes sides, the Equipment stays attached and stays under its own controller | 301.5 |
+| Saga | A lore counter on entering and in each of your first main phases; each counter triggers a chapter | 715 |
+| Double-faced | *Transforming* cards enter front up. *Modal* ones: choose a face when casting. Anywhere but the battlefield and the stack, only the front counts | 712 |
+| Adventure | Cast the small spell first; it goes to exile, then cast the creature from there | 716 |
+| Split | Cast one half. Everywhere but the stack it has both halves' characteristics combined | 709 |
+| Morph, manifest, disguise | A face-down 2/2 with no name or abilities. Turning it up is a special action | 708 |
+| Flashback | Cast it from the graveyard for another cost, then it's exiled | 702.34 |
+| Cycling | Pay and discard to draw. It's an ability, not a spell | 702.29 |
+| Storm | Copies for each spell cast **before it** this turn | 702.40 |
+| Phasing | Treated as if it doesn't exist. It doesn't leave or enter; attachments go with it | 702.26 |
+| Mutate | Merges with a non-Human creature. When it dies, all its cards go together | 702.140, 731 |
+| Exert | Doesn't untap in **your** next untap step | 701.43 |
+
+### Commander (903)
+
+- A legendary creature (or a legendary Vehicle, or a Spacecraft with power and toughness) leads the deck. A few other cards say they can. It starts in the **command zone**.
+- Every card must fit the commander's **colour identity**: all mana symbols in its cost *and* rules text, on both faces. Reminder text doesn't count.
+- Casting it from there costs {2} more for each time you've already done so.
+- When it goes to the graveyard or exile, you may move it to the command zone afterwards. It really did die, so "dies"
+  triggers happen. When it would go to hand or library, it can go to the command zone instead.
+- Commander damage is **combat** damage, counted separately for each commander.
+- Usually three or four players. Attack whom you like; you may split your attackers.
+
+**When a player leaves** (800.4a): everything they *own* leaves. Effects giving them control end. Whatever they still control is exiled. Triggers they would
+control never go on the stack.
+
+---
+
+## 11. Traps
+
+Where people, and I, go wrong. The ones marked ★ I got wrong myself while practising.
+
+**Timing**
+
+- Casting a card *during the resolution* of another spell isn't "sorcery timing". A restriction to sorcery speed stops it.
+- "After this main phase, there is an additional combat phase" does nothing if it isn't a main phase.
+- Flash doesn't let you play a land on someone else's turn. Nothing does (305.3).
+- Opening-hand actions go once around the table, starting player first. No second chance (103.6).
+- A creature that comes back during your untap step can't attack: you didn't control it when the turn *began*.
+
+**Reading**
+
+- "Creature card" means a card, so tokens don't count. "Creature" includes them.
+- "Another target creature" that several creatures hit is **one** creature.
+- A trigger referring to "that creature" means the one just mentioned, often the *blocker*.
+- A creature that's a copy, or face down, is judged by what it is **now**.
+- ★ **Restrictions on "creature cards in graveyards"** look at the card *in the graveyard*. A land that will enter as a copy of a creature isn't
+  a creature card there, so it gets through.
+
+**Numbers**
+
+- ★ **Counters cancel before you count them.** After any damage from wither or infect, pair off +1/+1 and -1/-1 counters before counting "for each counter on it".
+- ★ **Producing no mana isn't producing mana.** If a land would make zero, "tapped for mana" triggers *and* replacements do nothing (106.12a, 106.12b).
+- "Could produce" asks what the ability would make if it resolved at this moment (106.7).
+- Something with no power has power 0 when a number is needed (107.2).
+
+**Combining effects**
+
+- ★ **Dependency isn't a chain.** See part 8. If applying B right now changes nothing for A, they're independent and the older goes first.
+- ★ **Two "as though" permissions both apply, and neither beats a restriction in the other.** "Spend any mana as though it were any colour" together with "you may spend it
+  *only* as though it were colourless" still leaves a coloured cost unpayable (609.4).
+- ★ **A face-down card in exile has no characteristics** (406.3a), so its own abilities don't work from there. Counters it had are still visible
+  until it moves, which tells its owner which one it was.
+- ★ **Exert and similar "doesn't untap" effects** quietly break later steps of a plan. Check that each permanent can really be untapped when you need it.
+- If a creature says "that can't get counters while I'm on the battlefield", and it's sacrificed *as* something else enters, the ban still counts for everything
+  entering at that moment. What was true just before is what matters (614.17a).
+
+**Two open points.** Here I couldn't settle the answer, so check the current rulings:
+
+- A face-down exiled card with "if this would be put into a graveyard, instead...". Practice answer: no effect, as it has no abilities. But 400.6 tells the
+  owner to look at the card for abilities that affect the move, which reads the other way.
+- Turning a manifested God card face up when it wouldn't be a creature. 701.40b asks whether the *card* is a creature card, which suggests yes.
+
+---
+
+## 12. What a rules engine has to do
+
+Not a design, just what the rules demand. Get these right first; almost every card sits on top of them.
+
+**Objects**
+
+- Give each object a new identity on every zone change (400.7), with a link back for the exceptions.
+- Keep *owner* and *controller* apart, and *card*, *token*, *copy* and *permanent* apart.
+- Store the printed values. **Calculate** current values through the layers every time; never overwrite the original.
+- Keep last known information when something leaves.
+
+**The loop**
+
+```
+until the game ends:
+    begin step: turn-based actions, then collect "at the beginning of" triggers
+    repeat:
+        repeat until nothing happens:
+            repeat state-based actions, all at once, until none apply
+            put waiting triggers on the stack, active player first, then in turn order
+        offer priority: to the active player first, or to whoever just acted
+        that player acts          -> they get priority again
+        that player passes        -> the next player in turn order gets it
+        all pass, stack has items -> resolve the top one; active player gets priority
+        all pass, stack is empty  -> end the step; empty mana pools
+```
+
+The untap step has no priority. Cleanup has it only if state-based actions or triggers happened there, and then another cleanup follows (514.3a).
+
+**Events**
+
+- Make everything that happens an event: draw, damage, enter, die, add mana. Order: *can't* effects, then replacement and prevention, then do it,
+  then triggers.
+- Remember which replacement effects have already been used on an event, including the events it turned into.
+- Events happening together must be *one* event with several parts. Otherwise "die at the same time" goes wrong.
+- Take a snapshot before each event for triggers that look back.
+
+**Choices**
+
+- Every choice belongs to one player: targets, modes, order of triggers, order of replacements, damage split, "may". Ask; never pick silently.
+- Casting must be reversible until it is paid for; an illegal cast is rolled back (601.2e, 734).
+- Hidden information stays hidden. A player who searches a hidden zone for a *kind* of card may fail to find it (701.23b).
+- Keep a log and a fixed random seed so that a game can be replayed and a bug shown again.
+
+**Testing**
+
+- Turn each example in this guide into a test, and use the examples in the Comprehensive Rules, which come with the right answer.
+- Write a test for each trap in part 11.
+- Start with a small set: basic lands, plain creatures, the common keywords, a few instants, one counterspell. Add layers and
+  replacements next, then card by card.
+- A card the engine can't handle yet should say so clearly rather than do something almost right.
+
+---
+
+## 13. Where to look things up
+
+| Question | Rules |
+|---|---|
+| Starting, winning, losing | 100 to 104 |
+| Colours, mana, symbols | 105 to 107 |
+| Objects, permanents, tokens, abilities, targets | 109 to 115 |
+| Special actions, priority, costs | 116 to 118 |
+| Life, damage, drawing, counters | 119 to 122 |
+| Card types | 300 to 315 |
+| Zones | 400 to 408 |
+| Turn and combat | 500 to 514 |
+| Casting, abilities, resolving | 601 to 608 |
+| Continuous effects and layers | 611 to 613 |
+| Replacement and prevention | 614 to 616 |
+| Verbs | 701 |
+| Keywords | 702 |
+| State-based actions | 704 |
+| Copying | 707 |
+| Face-down, split, double-faced and other layouts | 708 to 724 |
+| Multiplayer | 800 to 811 |
+| Commander | 903 |
+
+- **Comprehensive Rules**: the official text, free from Wizards of the Coast at <https://magic.wizards.com/en/rules>.
+- **Card texts and rulings**: Scryfall, <https://scryfall.com>. Its API has the current Oracle text and each card's rulings.
+- **Practice**: RulesGuru, <https://rulesguru.org>, by Isaac King. Answer first, then look. When wrong, read the rule before moving on.
+  Its questions are free for non-commercial use with credit. They may not be used to train machine learning models without permission. Don't copy them
+  into this project.
+
+### How this guide was tested
+
+Its author, Claude, read the main chapters of the rules (not every special card layout or casual variant), then answered 113 RulesGuru
+questions in three rounds, writing down each answer before opening the site's.
+
+| Round | Difficulty | Right |
+|---|---|---|
+| 1 | Easy to hard | 58 of 60 |
+| 2 | Harder | 33 of 39 |
+| 3 | Medium and hard, all new, after studying the misses | 14 of 14 |
+
+Eight were missed, and each is in part 11. So trust this for everyday play, and still look up anything strange.
+
+Magic: The Gathering is a trademark of Wizards of the Coast. This is an unofficial fan guide in its own words.
