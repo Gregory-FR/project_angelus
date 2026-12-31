@@ -3,6 +3,7 @@ The card names come from listening to the film. Life totals and trigger bars com
 import collections, json, os, pathlib, re, sys
 HERE = pathlib.Path(__file__).parent; sys.path.insert(0, str(HERE.parent / "video"))
 import cards, finder, listen, script, tempfile
+SEATS = {2: ["bottom left", "top right"], 3: ["bottom left", "top left", "top right"], 4: ["bottom left", "top left", "top right", "bottom right"]}  # each player's bars come from their own corner
 COLOURS = ["gold", "red", "blue", "green"]
 
 
@@ -22,7 +23,7 @@ def bars(film):
         kinds = collections.OrderedDict()
         for f, g in run:
             if g["did"]["card"]: continue
-            k = kinds.setdefault((g["did"]["name"], g["did"]["who"]), {"n": 0, "life": [0] * len(P), "up": set(), "t": g["t"], "last": g["t"], "new": 0, "plus": 0}); life, up, new = happened(f, g, P); k["n"] += 1; k["last"] = g["t"]; k["life"] = [x + y for x, y in zip(k["life"], life)]; k["up"] |= {c["name"] for c in up}; k["owner"] = up[0]["who"] if up else None; k["plus"] += bool(up); k["new"] += len(new)
+            k = kinds.setdefault((g["did"]["name"], g["did"]["who"]), {"n": 0, "life": [0] * len(P), "up": set(), "t": g["t"], "last": g["t"], "new": 0, "plus": 0}); life, up, new = happened(f, g, P); k["n"] += 1; k["last"] = g["t"]; k["life"] = [x + y for x, y in zip(k["life"], life)]; k["up"] |= {c["name"] for c in up}; k["owner"] = up[0]["who"] if up else None; k["plus"] += bool(up); k["new"] += sum(c["token"] for c in new); k["put"] = k.get("put", []) + [c["name"] for c in new if not c["token"]]
         for (name, who), k in kinds.items():
             bits = collections.defaultdict(list)
             for i, d in enumerate(k["life"]):
@@ -30,7 +31,8 @@ def bars(film):
             say = [f"{names(v)} {'loses' if len(v) == 1 else 'lose'} {-d} life" for d, v in sorted(bits.items()) if d < 0] + [f"{names(v)} {'gains' if len(v) == 1 else 'gain'} {d} life" for d, v in sorted(bits.items()) if d > 0]
             if k["up"]: say.append(f"{k['plus']} counter{'s' if k['plus'] > 1 else ''} on each of {P[k['owner']]}'s creatures")
             if k["new"]: say.append(f"{P[who]} makes {k['new']} token{'s' if k['new'] > 1 else ''}")
-            out.append((k["t"], name, k["n"], ". ".join(say), max(3.2, min(9, k["last"] - k["t"] + 2.6))))
+            if k.get("put"): say.append(f"{P[who]} finds {names(k['put'])}")
+            out.append((k["t"], name, k["n"], ". ".join(say), max(3.2, min(12, k["last"] - k["t"] + 2.6)), k["last"] - k["t"], who))
         run.clear()
     for f, g in zip(F, F[1:]):
         if g.get("did"):
@@ -52,7 +54,7 @@ if __name__ == "__main__":
         name = c["card"]; again = name in seen and c["start"] - seen[name] < 25; near = any(b[1] == name and abs(b[0] - c["start"]) < 4 for b in B); do = "skip" if c["sure"] < .5 or again or near else "pop right big for 3s"
         if do != "skip": seen[name] = c["start"]
         lines.append((c["start"], f'{script.clock(c["start"])} | {"" if c["sure"] >= .5 else "?"}{name} | {do} | "{c["heard"]}"'))
-    for t, name, n, text, long in B: lines.append((t, f'{script.clock(t)} | {name} | bar{f" x{n}" if n > 1 else ""} text "{text}" for {long:.1f}s'))
+    for t, name, n, text, long, over, who in B: lines.append((t, f'{script.clock(t)} | {name} | bar {SEATS[len(film["players"])][who]}{f" x{n} over {over:.1f}s" if n > 1 else ""} text "{text}" for {long:.1f}s'))
     for t, text in lives(film): lines.append((t, f"{script.clock(t)} | life | {text}"))
     F0 = film["frames"][0]; players = ", ".join(f"{film['players'][i]} {COLOURS[i]} {F0['life'][i]}" for i in ([1, 2, 0, 3] if len(film["players"]) == 4 else [1, 2, 0] if len(film["players"]) == 3 else [1, 0]))
     pathlib.Path(out).write_text(f"video: {os.path.relpath(video, pathlib.Path(out).parent)}\nframe: full\nplayers: {players}\napproved: no\n\n" + "\n".join(l for _, l in sorted(lines, key=lambda x: x[0])) + "\n"); print(out, len(cues), "names heard,", len(B), "bars")

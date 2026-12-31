@@ -22,10 +22,10 @@ g.answer = a => { const top = g.s.zones.stack.at(-1), o = top !== undefined && g
 
 /** Lets things happen. 'tokens' and 'wipe': one resolution. 'some', n: n resolutions. 'rest': everything, 'all': everything, and through combat */
 t.step = (how, n = 999) => {
-  if (how === 'tokens' || how === 'wipe') n = 1; let done = 0, guard = 0;
+  if (how === 'tokens' || how === 'wipe') n = 1; let guard = 0; const count = () => frames.filter(f => f.did).length, start = count();
   while (guard++ < 3000 && g.decision && !g.s.over) {
-    const q = g.decision;
-    if (q.kind === 'priority') { const s = g.s.zones.stack.length; if (!s && !(how === 'all' && g.s.combat)) break; if (done >= n && s) break; const k = frames.filter(f => f.did).length; g.answer({ do: 'pass' }); if (frames.filter(f => f.did).length > k) done++; if (done >= n && g.decision?.kind === 'priority') break; }
+    const q = g.decision, done = count() - start;
+    if (q.kind === 'priority') { if (done >= n) break; if (!g.s.zones.stack.length && !(how === 'all' && g.s.combat)) break; g.answer({ do: 'pass' }); }
     else if (q.kind === 'choose') { const yes = q.options.find(o => o.key === 'yes' || /^yes/i.test(o.label)), aim = story.target && q.options.find(o => o.key === story.target); g.answer({ pick: aim ? [aim.key] : yes ? [yes.key] : q.options.slice(0, Math.max(q.min ?? 1, /order/i.test(q.title) ? q.options.length : 0)).map(o => o.key) }); }
     else if (q.kind === 'block') g.answer({ blocks: {} });
     else if (q.kind === 'attack') g.answer({ attacks: {} });

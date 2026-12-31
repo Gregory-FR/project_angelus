@@ -1,5 +1,6 @@
 """Makes the videos from a script with FFmpeg: a cheap test, a sheet of stills, and, once approved, the real one."""
 import json, math, os, re, subprocess, tempfile, urllib.request
+import time, urllib.error
 import cards, overlay, script
 HERE = script.HERE; STOCK = os.path.join(HERE, "stock"); RATIO = 745 / 1040
 
@@ -35,7 +36,13 @@ def art(name, crop=False):
         f = os.path.join(STOCK, "cards", safe(name) + (" art.jpg" if crop else ".png"))
         if not os.path.exists(f):
             os.makedirs(os.path.dirname(f), exist_ok=True); u = cards.picture(name); u = u.replace("/png/", "/art_crop/")[:-3] + "jpg" if crop else u
-            with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "card-video-tool/1.0", "Accept": "*/*"}), timeout=60) as r: data = r.read()
+            for wait in (3, 10, 30, 0):  # Scryfall says no for a moment when it's asked too much
+                try:
+                    with urllib.request.urlopen(urllib.request.Request(u, headers={"User-Agent": "card-video-tool/1.0", "Accept": "*/*"}), timeout=60) as r: data = r.read()
+                    break
+                except urllib.error.URLError:
+                    if not wait: raise script.Mistake(f"Scryfall didn't give the picture of {name}. Try again in a few minutes.")
+                    time.sleep(wait)
             with open(f + ".part", "wb") as o: o.write(data)
             os.replace(f + ".part", f)
         return f, False
