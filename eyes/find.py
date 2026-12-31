@@ -247,6 +247,9 @@ def finish(lib, im, top, A, k, cards, owned, new):
     """After the first round: piles of the same card, and the doubtful ones once more against every other picture."""
     back = np.linalg.inv(A); gr = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); all_ = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1]); mid = lambda h: cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0)
     for h in cards: h["top"] = A @ h["way"]; h["top"] = h["top"] / h["top"][2, 2]
+    for h in cards:  # a card that's seen nearly whole lies on top: whatever peeks out from under it must do so outside its edges
+        p = h["pieces"]; seen = (p > -1).sum()
+        if seen >= 25 and (p > .5).sum() > .7 * seen: cv2.fillConvexPoly(owned, cv2.perspectiveTransform(CORNERS[None], h["top"])[0].astype("i4"), 1)
     for _ in range(8):
         mids = [mid(h) for h in cards]; hyp = [h for h in siblings(lib, gr, all_, new, owned) if all(np.linalg.norm(mid(h) - m) > 32 * k for m in mids)]; new = settle(hyp, top.shape, 7, owned, .42)
         for h in new: h["way"] = back @ h["top"]
