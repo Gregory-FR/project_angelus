@@ -41,7 +41,7 @@ function groups(l) {
 }
 
 export default ctx => {
-  const caps = ctx.ep.lines.flatMap(x => groups(written(ctx.words(x.id)))).map(words => ({ words, from: words[0].a - EARLY })); caps.forEach((c, i) => c.to = caps[i + 1]?.from ?? 1e9); caps[0].from = -1;
+  const caps = ctx.ep.lines.flatMap(x => groups(written(ctx.words(x.id).filter(w => !w[3])))).map(words => ({ words, from: words[0].a - EARLY })); caps.forEach((c, i) => c.to = caps[i + 1]?.from ?? 1e9); caps[0].from = -1;
   const parts = PARTS.map(([id, n, name, c]) => ({ from: ctx.start(id) - EARLY, n, name, c: COLOURS[c] || '#e9b949' })); parts.forEach((p, i) => p.to = parts[i + 1]?.from ?? 1e9);
   let fill, edge, shown = -2;
   return {
