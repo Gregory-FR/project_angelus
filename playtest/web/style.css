@@ -29,7 +29,7 @@ nav{display:flex;gap:6px;margin-inline-start:auto}nav button{background:var(--ma
 
 /* ---- the seats ---- */
 main{flex:1;display:flex;flex-direction:column;min-height:0;gap:4px}
-#foes{flex:1;display:flex;min-height:0;gap:4px}
+#foes{flex:1;display:flex;min-height:0;gap:4px}#tabs{display:none}
 .seat{flex:1;display:flex;flex-direction:column;min-height:0;position:relative;background:var(--mat);transition:background .3s}
 .seat.me{flex:1.15}
 .seat.turn{background:#103d48}
@@ -166,7 +166,7 @@ dialog label{display:grid;gap:3px;font-size:14.5px;color:var(--soft)}dialog inpu
 #names{display:grid;gap:10px}
 
 /* choosing decks */
-.count{display:flex;align-items:center;gap:6px;margin-bottom:14px;color:var(--soft)}.count button{min-width:46px;font-weight:700}.count button:first-of-type{margin-inline-start:6px}.count .on,.by .on{background:var(--go);color:var(--dark)}
+.count{display:flex;align-items:center;gap:6px;margin-bottom:14px;color:var(--soft)}.count button{min-width:46px;font-weight:700}.count button:first-of-type{margin-inline-start:6px}.count .pod{margin-inline-start:auto;padding-inline:16px;white-space:nowrap}.count .on,.by .on{background:var(--go);color:var(--dark)}
 .set{display:grid;grid-template-columns:repeat(var(--n,2),1fr);gap:12px}
 .set fieldset{border:0;margin:0;padding:14px;background:var(--mat2);border-radius:10px;display:flex;flex-direction:column;gap:10px;border-block-start:5px solid var(--who)}
 .set .nameit{font-weight:800;font-size:19px}
@@ -196,6 +196,7 @@ dialog label{display:grid;gap:3px;font-size:14.5px;color:var(--soft)}dialog inpu
 #hand{--card:88px;padding:10px 8px 8px}header{gap:8px;padding:4px 8px;min-height:48px}#turn{font-size:20px;min-width:0;gap:6px}#turn small{font-size:13px}nav{gap:4px}nav button{padding-inline:10px}#phases li{padding-inline:9px}
 #stack{width:min(300px,78vw);inset-inline-end:6px;top:54px;max-height:46dvh}#bar{flex-wrap:wrap;gap:6px 12px;padding:7px 10px}#ask{flex-basis:100%;font-size:18px}#answers{flex:1}#answers button{flex:1;padding-inline:10px}kbd{display:none}
 .life{font-size:36px;min-width:52px;padding-inline-start:7px}.field{padding:12px 7px 8px;gap:9px}.row{gap:8px 9px}.gap{width:4px}
-#foes{overflow-x:auto;scroll-snap-type:x mandatory}#foes .seat{min-width:86%;scroll-snap-align:center}#foes .seat:only-child{min-width:100%}
+#foes{overflow-x:auto;scroll-snap-type:x mandatory}#foes .seat{min-width:100%;scroll-snap-align:center}.count{flex-wrap:wrap}
+#tabs{display:flex;gap:4px;padding:4px 5px;margin:0;width:100%;box-sizing:border-box}body.many #stack{top:98px}#tabs button{flex:1;min-width:0;min-height:36px;padding:3px 8px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:500;border-inline-start:5px solid var(--who);opacity:.75}#tabs button b{font-size:19px;margin-inline-end:3px}#tabs .on{opacity:1;background:var(--line,#1f5a69)}#tabs .turn{box-shadow:inset 0 -3px var(--go)}#tabs .can{box-shadow:inset 0 0 0 2px #7fdcff}#tabs .lost{opacity:.35;text-decoration:line-through}#tabs em{font-style:normal;margin-inline-start:6px;color:var(--go)}
 .set{grid-template-columns:1fr}.set .note{min-height:0}.grid{--card:calc((100vw - 110px)/3);gap:12px 9px}dialog form{padding:16px 14px 8px}dialog.side{margin:auto;margin-block-end:8px}#preview{--card:270px}#preview .extra{width:270px}.keys dt{text-align:start}}
 @media(prefers-reduced-motion:reduce){*{animation-duration:.01ms!important;transition:none!important}.life i{animation:none!important;opacity:1}}

@@ -57,3 +57,8 @@ test('A player who loses takes no more turns, and their cards leave; the others 
 test('Creatures can go at three players at once, and each blocks only what comes at them', () => {
   const t = four({ field: ['Grizzly Bears', 'Hill Giant', 'Serra Angel'] }, { field: ['Eager Cadet'] }, { field: ['Eager Cadet'] }, {}); t.attack({ 'Grizzly Bears': 'p1', 'Hill Giant': 'p2', 'Serra Angel': 'p3' }); while (t.q.kind !== 'block') t.pass(); is(t.q.player, 1); is(names(t.q.attackers), 'Grizzly Bears'); t.act({ blocks: {} }); is(t.q.player, 2); is(names(t.q.attackers), 'Hill Giant'); t.act({ blocks: {} }).until('endCombat'); is([1, 2, 3].map(i => t.life(i)).join(), '18,17,16');
 });
+test('The four ready Commander decks: legal, fully understood, and a whole game ends with one winner', async () => {
+  const { POD, pod } = await import('../tools/pod.mjs'), { DECKS, readDeck } = await import('../web/decks.js'), { card } = await import('../tools/cards.mjs'); is(POD.length, 4);
+  for (const k of POD) { const d = DECKS[k], c = card(d.commander), m = readDeck(d.list).main.map(card), names = m.filter(x => !/^Basic/.test(x.f[0].t)).map(x => x.f[0].n); is(m.length, 99, k); is(new Set(names).size, names.length, k); assert.ok(m.every(x => x.cmd === 'legal' && [...x.i].every(i => c.i.includes(i))), k); }
+  const { g } = pod(24); is(g.s.players.filter(p => !p.lost).length, 1); is(typeof g.s.over.winner, 'number');
+});
