@@ -488,6 +488,22 @@ Where people, and I, go wrong. The ones marked ★ I got wrong myself while prac
 
 Not a design, just what the rules demand. Get these right first; almost every card sits on top of them.
 
+**Players: any number, from the start**
+
+The owner's decision: one engine for all games. The rules are the same for two players or more; a two-player game is just the smallest case. So never
+write "the opponent". Keep a list of players in turn order, and ask *which* opponent. What changes with more than two:
+
+| | Two players | More than two |
+|---|---|---|
+| First player's first draw | skipped (103.8a) | not skipped (103.8c) |
+| First mulligan | costs a card | free (103.5c) |
+| Attacking | one defending player | each attacker can go at a different opponent (802) |
+| Blocking | the defender | each defender blocks only what attacks them, their planeswalkers or battles they protect (802.4) |
+| Priority and triggers | back and forth | round the table in turn order; *all* must pass (117.4, 101.4) |
+| A player loses | game over | the game goes on without them and their cards (800.4a) |
+
+Commander is a set of extra rules on top (part 10), for any number of players.
+
 **Objects**
 
 - Give each object a new identity on every zone change (400.7), with a link back for the exceptions.
