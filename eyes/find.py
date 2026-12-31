@@ -191,7 +191,8 @@ def look(lib, im, least=9, talk=False):
 
 
 BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
-STRIPS = {"left": (6, 10, 84, 490), "right": (276, 10, 84, 490), "top": (10, 6, 346, 76), "bottom": (10, 428, 346, 76)}  # x, y, wide, high
+STRIPS = {"left": (6, 10, 84, 490), "right": (276, 10, 84, 490), "top": (10, 6, 346, 76), "bottom": (10, 428, 346, 76),
+          "thin left": (8, 10, 50, 490), "thin right": (308, 10, 50, 490), "thin top": (10, 8, 346, 48), "thin bottom": (10, 454, 346, 48)}  # x, y, wide, high
 
 
 def siblings(lib, g, mask, cards, owned):
@@ -209,7 +210,7 @@ def siblings(lib, g, mask, cards, owned):
                     if v < .45: break
                     r[max(0, py - 7):py + 8, max(0, px - 7):px + 8] = -1; dx, dy = (px - x) * 2 - m, (py - y) * 2 - m
                     if np.hypot(dx, dy) > 32: peaks.append((v, dx, dy, S))
-        for v, dx, dy, S in sorted(peaks, key=lambda p: -p[0])[:24]:
+        for v, dx, dy, S in sorted(peaks, key=lambda p: -p[0])[:36]:
             a = S @ np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1.0]]); best = None
             for sx, sy in ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3)):  # to the dot
                 b = a @ np.array([[1, 0, sx], [0, 1, sy], [0, 0, 1.0]]); seen = cv2.warpAffine(g, b[:2], (W, H), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_AREA); mm = cv2.warpAffine(mask, b[:2], (W, H), flags=cv2.WARP_INVERSE_MAP); c = compare(ref, seen, mm)

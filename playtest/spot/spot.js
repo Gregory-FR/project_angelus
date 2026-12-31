@@ -36,14 +36,14 @@ function build(f, find) {
 /** Plays the story from the first picture. Returns the game, its triggers and what the table looks like then. */
 function play(f, story, find, want) {
   const g = build(f, find), rnd = seed(7), start = g.s.log.length; let n = 0;
-  const gone = more(want.cards.map(key), f.cards.map(key)).map(k => k.split('|')), hurt = f.life.map((l, i) => want.life[i] < l);
+  const gone = more(want.cards.map(key), f.cards.map(key)).map(k => k.split('|')), aimed = f.life.map(() => 0), still = i => g.player(i).life - want.life[i] - aimed[i]; // how much life each player still has to lose
   const drain = () => {
     while (g.decision && !g.s.over && n++ < 300 && (g.s.zones.stack.length || g.decision.kind !== 'priority')) {
       const q = g.decision; let a = null;
       if (q.kind === 'priority') a = { do: 'pass' };
       else if (q.kind === 'attack') a = { attacks: {} }; else if (q.kind === 'block') a = { blocks: {} };
       else if (q.kind === 'choose' && q.what === 'may') a = { pick: [q.options[0].key] };
-      else if (q.kind === 'choose' && ['target', 'sacrifice'].includes(q.what)) { const fit = q.options.filter(o => o.player !== undefined ? hurt[o.player] : gone.some(([m, w]) => m === g.name(o.id) && (g.obj(o.id)?.zone !== 'battlefield' || +w === g.ch(o.id).controller))); const l = [...fit, ...q.options.filter(o => !fit.includes(o))].slice(0, Math.max(q.min, Math.min(q.max, fit.length || (q.min ? 0 : 0)))); a = { pick: l.map(o => o.key) }; }
+      else if (q.kind === 'choose' && ['target', 'sacrifice'].includes(q.what)) { const fit = q.options.filter(o => o.player !== undefined ? still(o.player) > 0 : gone.some(([m, w]) => m === g.name(o.id) && (g.obj(o.id)?.zone !== 'battlefield' || +w === g.ch(o.id).controller))); fit.sort((a, b) => a.player !== undefined && b.player !== undefined ? still(b.player) - still(a.player) : 0); const l = [...fit, ...q.options.filter(o => !fit.includes(o))].slice(0, Math.max(q.min, Math.min(q.max, fit.length || (q.min ? 0 : 0)))); if (q.what === 'target') for (const o of l) if (o.player !== undefined) aimed[o.player]++; a = { pick: l.map(o => o.key) }; }
       try { g.answer(a || autoAnswer(g, rnd)); } catch { try { g.answer(autoAnswer(g, rnd)); } catch { return; } }
     }
   };
@@ -89,6 +89,7 @@ export function spot(before, after, find, { most = 90, said = [] } = {}) {
     const from = lostGrave?.[c.who].get(c.name) ? 'graveyard' : 'hand'; if (from === 'graveyard' || is(c.name, 'land') || n > 1) firm.push({ do: 'arrive', name: c.name, who: c.who, n, from }); else { const t = { do: 'cast', name: c.name, who: c.who }, u = { do: 'arrive', name: c.name, who: c.who, n, from }; t.swap = u; u.swap = t; firm.push(t); }
   }
   newGrave?.forEach((m, who) => { for (const [name, n] of m) if (is(name, 'instant|sorcery')) for (let k = 0; k < n; k++) firm.push({ do: 'cast', name, who, i: -1 }); });
+  for (const x of after.played || []) if (is(x.name, 'instant|sorcery') && !firm.some(t => t.name === x.name)) firm.push({ do: 'cast', name: x.name, who: x.who ?? 0, i: -1 }); // seen in somebody's hand, or fresh on a pile
   for (const name of said) if (is(name, 'instant|sorcery') && !firm.some(t => t.name === name)) for (let who = 0; who < P; who++) parts.push({ do: 'cast', name, who, i: -1 });
   const gone = more(after.cards.map(key), before.cards.map(key)).map(k => { const [name, w] = k.split('|'), who = +w; const up = newGrave ? newGrave.some(m => m.get(name)) : true; return { name, who, to: up || !find(name) ? 'graveyard' : 'exile' }; });
   if (gone.length && gone.length < 4) parts.push({ do: 'leave', list: gone, sac: true, alt: 'sac' });
@@ -130,10 +131,11 @@ export class Spotter {
 /**
  * A whole row of pictures at once. Life totals are often changed a while after the cards, so a few pictures may belong to one story:
  * it tries joining up to `join` pictures and keeps the way of cutting the row that explains the most for the least.
+ * A picture can also say what's fresh: [{ name, who }], cards that just landed on a pile.
  * Returns [{ from, to, triggers, story, left }], where from and to are places in the row.
  */
 export function row(frames, find, { join = 4, each = .5, ...options } = {}) {
   const n = frames.length, best = [{ cost: 0, back: null }], attacked = i => { const s = new Set(); for (let k = Math.max(0, i - 2); k <= i; k++) for (const c of frames[k].cards) if (c.attacking != null) s.add(c.who); return [...s]; };
-  for (let j = 1; j < n; j++) { let win = null; for (let i = j - 1; i >= Math.max(0, j - join); i--) { const r = spot({ ...frames[i], attacked: attacked(i) }, frames[j], find, options), cost = best[i].cost + each + r.cost; if (!win || cost < win.cost - 1e-9) win = { cost, back: i, r }; } best[j] = win; }
+  for (let j = 1; j < n; j++) { let win = null; for (let i = j - 1; i >= Math.max(0, j - join); i--) { const seen = new Map(); for (let k = i + 1; k <= j; k++) for (const x of frames[k].fresh || []) seen.set(x.name, x); const r = spot({ ...frames[i], attacked: attacked(i) }, { ...frames[j], played: [...seen.values()] }, find, options), cost = best[i].cost + each + r.cost; if (!win || cost < win.cost - 1e-9) win = { cost, back: i, r }; } best[j] = win; }
   const out = []; for (let j = n - 1; j > 0; j = best[j].back) out.unshift({ from: best[j].back, to: j, ...best[j].r }); return out;
 }
