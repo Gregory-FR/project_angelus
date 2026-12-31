@@ -29,6 +29,7 @@ export const combatMethods = {
   canAttack(c) {
     if (!c.types.includes('creature') || c.tapped || c.sick) return false;
     if (c.keywords.has('defender') && !c.rules.some(r => /attack as though/.test(r.rule))) return false;
+    if (c.rules.some(r => r.rule === 'attacks only up to hand' && c.power > this.player(this.ch(r.source)?.controller ?? c.controller).hand.length)) return false;
     return !c.rules.some(r => r.rule === "can't attack" || r.rule === "can't attack or block");
   },
   attackTargets(p) { return [...this.opponents(p).map(pk), ...[...this.field().values()].filter(c => c.controller !== p && (c.types.includes('planeswalker') || c.types.includes('battle'))).map(c => c.id)]; },
@@ -38,8 +39,14 @@ export const combatMethods = {
       return list.length && to.length ? { kind: 'attack', player: me, title: 'Choose attackers', attackers: list.map(c => ({ ...this.opt(c.id), must: c.rules.some(r => /attacks? each combat/.test(r.rule)) })), defenders: to.map(k => this.opt(k)) } : null;
     };
     if (!make()) return;
-    const a = yield* this.ask(make); if (!a) return;
-    const at = Object.entries(a.attacks || {}).map(([k, v]) => [+k, isPlayer(v) ? v : +v]); if (!at.length) return;
+    let at;
+    for (;;) {
+      const a = yield* this.ask(make); if (!a) return;
+      at = Object.entries(a.attacks || {}).map(([k, v]) => [+k, isPlayer(v) ? v : +v]); if (!at.length) return;
+      const tax = at.reduce((n, [, d]) => n + this.attackTax(d), 0); // 508.1h
+      if (!tax || (yield* this.payMana(me, { pips: [], generic: tax, phyrexian: [] }, `Pay {${tax}} to attack`, { cancel: true }))) break;
+      this.log(`${this.player(me).name} doesn't pay {${tax}}, so that attack isn't made.`);
+    }
     s.combat.declared = true;
     for (const [id, d] of at) this.obj(id).attacking = d; this.dirty();
     this.tapAll(at.filter(([id]) => !this.has(id, 'vigilance')).map(x => x[0]));
@@ -47,9 +54,12 @@ export const combatMethods = {
     const all = at.map(x => x[0]), ev = at.map(([id, d]) => ({ type: 'attacks', id, ch: this.ch(id), defending: this.defenderOf(d), to: d, total: all.length, all }));
     this.fire([{ type: 'youAttack', player: me, ids: all, defending: this.defenderOf(at[0][1]) }, ...ev]);
   },
+  /** What each creature attacking this must pay (Propaganda and friends). */
+  attackTax(k) { let n = 0; const who = this.defenderOf(k); for (const [c, r] of this.ruleAbilities('attackTax')) if (c.controller === who && (isPlayer(k) || r.walkers && this.ch(k)?.types.includes('planeswalker'))) n += r.tax; return n; },
   checkAttack(q, at) {
+    if (Object.keys(at).length > 1) for (const k in at) if (this.ch(+k)?.rules.some(r => r.rule === 'only attacks alone')) return `${this.name(+k)} can only attack alone.`;
     for (const [k, v] of Object.entries(at)) { if (!q.attackers.some(o => o.id === +k)) return `${this.name(+k)} can't attack.`; if (!q.defenders.some(o => String(o.key) === String(v))) return 'You can\'t attack that.'; }
-    for (const o of q.attackers) if (o.must && !(o.id in at)) return `${o.label} attacks each combat if able (508.1d).`;
+    for (const o of q.attackers) if (o.must && !(o.id in at) && q.defenders.some(d => !this.attackTax(d.key))) return `${o.label} attacks each combat if able (508.1d).`;
     return null;
   },
   /** null when b may block a, otherwise the reason. */
@@ -141,6 +151,6 @@ export const combatMethods = {
       const a = yield* this.ask({ kind: 'split', what: 'combatDamage', player: c.controller, title: `${c.name}: assign ${power} damage`, total: power, options: at.map(k => this.opt(k)), suggest, source: c.id });
       for (const [k, n] of Object.entries(a.split)) add(c, +k, n);
     }
-    if (hits.length) yield* this.damage(hits);
+    const deal = hits.filter(h => !h.source.rules.some(r => r.rule === 'assigns no combat damage')); if (deal.length) yield* this.damage(deal);
   },
 };

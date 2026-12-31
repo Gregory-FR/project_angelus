@@ -1,5 +1,6 @@
 // Turns a card's printed text into abilities the engine can use.
 // Whatever isn't fully understood is kept as text and marked, so the table can say "do this by hand".
+import { SPECIALS } from './special.js';
 import { parseFilter, toNumber, NUM, KW_LIST, KEYWORDS, COLOR_NAMES, TYPES, singular } from './filter.js';
 
 const SUPERS = ['Basic', 'Legendary', 'Snow', 'World', 'Ongoing', 'Token', 'Elite', 'Host'];
@@ -67,6 +68,8 @@ function bigAmount(s) {
   let m;
   if ((m = s.match(/^(?:twice )(.*)$/i))) { const a = bigAmount(m[1]); return a && { times: 2, of: a }; }
   if ((m = s.match(/^(.*?) plus (one|\d+)$/i))) { const a = bigAmount(m[1]); return a && { plus: toNumber(m[2]), of: a }; }
+  if (/^(?:your|you have) life total$|^your life total$/i.test(s)) return { life: true };
+  if (/^the number of card types among cards in all graveyards$/i.test(s)) return { typesInGraves: true };
   if ((m = s.match(/^the number of (\S+) counters? on (~|it)$/i))) return { counters: m[1].toLowerCase(), on: m[2] === '~' ? { ref: 'self' } : { ref: 'it' } };
   if ((m = s.match(/^the number of cards in (your|their|that player's) hand$/i))) return { hand: m[1].toLowerCase() === 'your' ? 'you' : 'that' };
   if ((m = s.match(/^the number of (.+?) in (your graveyard|all graveyards)$/i))) { const f = parseFilter(m[1]); return f && { countGrave: f, whose: /your/i.test(m[2]) ? 'you' : 'all' }; }
@@ -86,6 +89,7 @@ function forEach(s) {
   if ((m = s.match(/^card in (your|their) hand$/i))) return { hand: 'you' };
   if ((m = s.match(/^(.+?) in your graveyard$/i))) { const f = parseFilter(m[1]); return f && { countGrave: f, whose: 'you' }; }
   if (/^opponent(?: you have)?$/i.test(s)) return { opponents: true };
+  if (/^creature (?:it's|it is|~ is) blocking$/i.test(s)) return { blocking: true };
   if (/^creature that died this turn$/i.test(s)) return { diedThisTurn: true };
   const f = parseFilter(s);
   return f && !f.card && !f.spell ? { count: f } : null;
@@ -225,6 +229,11 @@ const CLAUSES = [
   R(/^put (.+?) (?:on (?:the )?(top|bottom) of (?:its|their|your) (?:owner's |owners' )?librar(?:y|ies))$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'toLibrary', what: r, where: m[2].toLowerCase() }] : null; }),
   R(/^shuffle (.+?) into (?:its|their) owner's library$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'toLibrary', what: r, where: 'shuffle' }]; }),
   R(/^(tap|untap) (.+)$/i, (m, p) => { const r = ref(m[2], p); return r && !isPlayers(r) ? [{ do: m[1].toLowerCase(), what: r }] : null; }),
+  R(/^put (it|that card|~) onto the battlefield(?: (tapped))?( under your control)?$/i, (m, p) => [{ do: 'putOnto', what: ref(m[1], p), under: 'you', tapped: !!m[2] }]),
+  R(/^return the exiled cards? to the battlefield(?: (tapped))? under (its|their|your) (?:owner's|owners'|control)(?: control)?$/i, m => [{ do: 'special', fn: 'returnLinked', under: /your/i.test(m[2]) ? 'you' : 'owner', tapped: !!m[1] }]),
+  R(/^return the exiled cards? to (?:its|their) owner(?:'s|s') hands?$/i, () => [{ do: 'special', fn: 'returnLinked', to: 'hand' }]),
+  R(/^(.+?) phases? out$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'special', fn: 'phaseOut', what: r }] : null; }),
+  R(/^(~|it|that creature|enchanted creature|target .+?) gains "(.+)"( until end of turn)?$/i, (m, p) => { const r = ref(m[1], p), g = grants(`"${m[2].replace(/'([^']+)'(?=$|[ .])/g, '\u201c$1\u201d')}"`); return r && g ? [{ do: 'special', fn: 'gainAbility', what: r, mods: g, eot: !!m[3] }] : null; }),
   R(/^tap or untap (.+)$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'tapOrUntap', what: r }]; }),
   R(/^remove (.+?) from combat$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'removeFromCombat', what: r }]; }),
   R(/^(?:it|that creature|those creatures|that permanent|~|they) (?:doesn't|don't) untap during (?:its|their) controller's next untap step$/i, (m, p) => [{ do: 'stun', what: { ref: /^~/.test(m[0]) ? 'self' : 'it' } }]),
@@ -241,6 +250,7 @@ const CLAUSES = [
   R(/^remove (\w+|x|all) (\S+) counters? from (.+)$/i, (m, p) => { const r = ref(m[3], p), a = /all/i.test(m[1]) ? 'all' : amount(m[1]); return r && a != null ? [{ do: 'removeCounters', what: r, kind: m[2].toLowerCase(), amount: a }] : null; }),
   R(/^(?:(you|that player|target player|target opponent|each player|each opponent|its controller) )?creates? (x|that many|a number of|\w+) (.+?)(?:, where x is (.+)| equal to (.+)| for each (.+))?$/i, (m, p) => {
     const who = ref(m[1] || 'you', p); if (!who) return null;
+    for (const [k, w] of [[4, ', where x is '], [5, ' equal to '], [6, ' for each ']]) if (m[k] && (m[k].match(/"/g) || []).length % 2) { m[3] += w + m[k]; m[k] = undefined; } // that was inside the token's own text
     let a = /^a number of$/i.test(m[2]) ? bigAmount(m[5] || '') : amount(m[2]); if (a == null) return null;
     if (m[4]) { const x = bigAmount(m[4]); if (x == null) return null; if (a.x) a = x; else p.xIs = x; }
     if (m[6]) { const n = forEach(m[6]); if (!n) return null; a = { times: a, of: n }; }
@@ -259,7 +269,7 @@ const CLAUSES = [
   R(/^search your library for (.+?), reveal (?:it|that card|them|those cards), put (?:it|that card|them|those cards) into your hand, then shuffle$/i, m => { const f = parseFilter(m[1]); return f && [{ do: 'search', say: m[0].slice(7).split(',')[0], filter: f, amount: 1, to: 'hand', reveal: true }]; }),
   R(/^shuffle(?: your library)?$/i, () => [{ do: 'shuffle' }]),
   R(/^put (?:a|up to one) (.+?) cards? from your hand onto the battlefield( tapped)?$/i, m => { const f = parseFilter(m[1] + ' card'); return f && [{ do: 'fromHand', filter: f, tapped: !!m[2] }]; }),
-  R(/^gain control of (.+?)( until end of turn| for as long as you control ~)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'control', what: r, eot: / until/i.test(m[2] || ''), whileSource: /as long/i.test(m[2] || '') }] : null; }),
+  R(/^gain control of (.+?)( until end of turn| for as long as you control ~| for as long as ~ remains on the battlefield)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'control', what: r, eot: / until/i.test(m[2] || ''), whileSource: /as long/i.test(m[2] || '') }] : null; }),
   R(/^attach ~ to (.+)$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'attach', to: r }]; }),
   R(/^transform (~|it)$/i, (m, p) => [{ do: 'transform', what: ref(m[1], p) }]),
   R(/^regenerate (.+)$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'regenerate', what: r }]; }),
@@ -307,7 +317,10 @@ export function parseCond(s) {
     [/^(?:it|~) had (?:a|one or more) (\S+) counters? on it$/i, m => ({ c: 'hadCounter', kind: m[1].toLowerCase() })],
     [/^(?:it|~) isn't renowned$/i, () => ({ c: 'notMark', mark: 'renowned' })],
     [/^it was kicked$|^~ was kicked$/i, () => ({ c: 'kicked' })],
-    [/^you cast it$|^it was cast$|^you cast it from your hand$/i, m => ({ c: 'wasCast', hand: /hand/i.test(m[0]) })],
+    [/^you cast it$|^it was cast$|^you cast it from your hand$|^you didn't cast it from your hand$|^it wasn't cast$/i, m => ({ c: 'wasCast', hand: /hand/i.test(m[0]), not: /n't/.test(m[0]) })],
+    [/^an opponent has (\d+) or (more|less) life$/i, m => ({ c: 'oppLife', op: /more/i.test(m[2]) ? '>=' : '<=', n: +m[1] })],
+    [/^~ is in your graveyard$/i, () => ({ c: 'inGraveyard' })],
+    [/^its evoke cost was paid$/i, () => ({ c: 'evoked' })],
     [/^it's (?:not )?your turn$|^it isn't your turn$/i, m => ({ c: 'yourTurn', not: /not|isn't/i.test(m[0]) })],
     [new RegExp(`^you control (${NUM}) or (more|fewer) (.+)$`, 'i'), m => { const f = parseFilter(m[3]); return f && { c: 'count', filter: withYou(f), op: /more/i.test(m[2]) ? '>=' : '<=', n: toNumber(m[1]) }; }],
     [/^you control no (.+)$/i, m => { const f = parseFilter(m[1]); return f && { c: 'count', filter: withYou(f), op: '<=', n: 0 }; }],
@@ -337,6 +350,7 @@ const withYou = f => ({ ...f, ctrl: f.ctrl || 'you' });
 /** Effect text -> {targets, steps} or null when any part isn't understood. */
 export function parseEffect(text, p = { targets: [] }) {
   const src = text.trim();
+  for (const [re, fn] of SPECIALS) { const m = src.match(re); if (m) { const e = fn(m); return { targets: [...p.targets, ...(e.targets || [])], steps: e.steps }; } }
   if (/^choose (?:one|two|three|any number|up to|one or)/i.test(src) && src.includes('\n•')) return parseModes(src);
   const steps = [];
   // sentences, with quoted text kept whole
@@ -371,6 +385,8 @@ function sentence(s, p, before) {
     return inner && [{ do: 'delay', at: /upkeep/i.test(when) ? 'upkeep' : 'end', your: /your/i.test(when), steps: inner, text: what }];
   }
   if ((m = s.match(/^exile (.+)$/i)) && false) return null;
+  if ((m = s.match(/^(.+?) unless you (pay|sacrifice|discard|return) (.+)$/i))) { const c = parseCost(`${m[2]} ${m[3]}`.replace(/^pay \{/i, '{')), inner = c && sentence(m[1], p, before); return inner && [{ do: 'special', fn: 'unlessPay', cost: c, steps: inner, text: cap(`${m[2]} ${m[3]}`) }]; }
+  if ((m = s.match(/^pay ((?:\{[^}]+\})+)$/i))) return [{ do: 'mayPay', cost: m[1], text: s, then: [] }];
   if ((m = s.match(/^you may pay ((?:\{[^}]+\})+)$/i))) return [{ do: 'mayPay', cost: m[1], text: s, then: [] }];
   if ((m = s.match(/^(?:if|when) you do, (.+)$/i))) {
     const last = before.at(-1); if (!last || !('then' in last)) return null;
@@ -378,7 +394,7 @@ function sentence(s, p, before) {
     last.then.push(...inner); return [];
   }
   if ((m = s.match(/^if you don't, (.+)$/i))) {
-    const last = before.at(-1); if (!last || !('then' in last)) return null;
+    const last = before.at(-1)?.do === 'delay' ? before.at(-1).steps.at(-1) : before.at(-1); if (!last || !('then' in last)) return null;
     const inner = sentence(cap(m[1]), p, before); if (!inner) return null;
     (last.otherwise ||= []).push(...inner); return [];
   }
@@ -443,6 +459,9 @@ const S = (re, fn) => [re, fn];
 const TRIGGERS = [
   S(/^(.+?) enters?(?: the battlefield)?( under your control| under an opponent's control| tapped| untapped)?$/i, m => { const s = subject(m[1]); if (!s) return null; if (/your/i.test(m[2] || '')) s.filter && (s.filter.ctrl = 'you'); if (/opponent/i.test(m[2] || '')) s.filter && (s.filter.ctrl = 'opp'); return { on: ['enters'], s }; }),
   S(/^(.+?) enters or (attacks|dies|leaves the battlefield|deals combat damage to a player)$/i, m => { const s = subject(m[1]); return s && { on: ['enters', { attacks: 'attacks', dies: 'dies' }[m[2].toLowerCase()] || (/leaves/i.test(m[2]) ? 'leaves' : 'combatDamagePlayer')], s }; }),
+  S(/^~ is put into your graveyard from your library$/i, () => ({ on: ['toGraveyard'], self: true, whose: 'you', from: 'library' })),
+  S(/^(.+?) is put into (your|an opponent's) graveyard from the battlefield$/i, m => { const s = subject(m[1]); return s && { on: ['dies'], s, grave: /your/i.test(m[2]) ? 'you' : 'opp' }; }),
+  S(/^(~ dies) or (another .+? you control) is put into a graveyard from the battlefield$/i, m => { const f = parseFilter(m[2]); return f && { on: ['dies'], s: { self: true, filter: f } }; }),
   S(/^(.+?) (?:dies|die)$|^(.+?) (?:is|are) put into (?:a|your) graveyard from the battlefield$/i, m => { const s = subject(m[1] || m[2]); return s && { on: ['dies'], s }; }),
   S(/^(.+?) dies or is put into exile from the battlefield$/i, m => { const s = subject(m[1]); return s && { on: ['dies', 'exiled'], s }; }),
   S(/^(.+?) leaves? the battlefield(?: without dying)?$/i, m => { const s = subject(m[1]); return s && { on: ['leaves'], s, notDies: /without/i.test(m[0]) }; }),
@@ -452,7 +471,7 @@ const TRIGGERS = [
   S(/^you attack(?: with (?:(one|two|three|four|five) or more|a|one or more) (.+))?$/i, m => { const f = m[2] ? parseFilter(m[2]) : null; return m[2] && !f ? null : { on: ['youAttack'], who: 'you', n: m[1] ? toNumber(m[1]) : 1, filter: f }; }),
   S(/^(.+?) attacks? or blocks?$/i, m => { const s = subject(m[1]); return s && { on: ['attacks', 'blocks'], s }; }),
   S(/^(.+?) attacks or becomes? blocked$/i, m => { const s = subject(m[1]); return s && { on: ['attacks', 'becomesBlocked'], s }; }),
-  S(/^(.+?) attacks and isn't blocked$/i, m => { const s = subject(m[1]); return s && { on: ['unblocked'], s }; }),
+  S(/^(.+?) attacks( a player)? and isn't blocked$/i, m => { const s = subject(m[1]); return s && { on: ['unblocked'], s, player: !!m[2] }; }),
   S(/^(.+?) blocks(?: (?:a|one or more) (?:creature|creatures))?$/i, m => { const s = subject(m[1]); return s && { on: ['blocks'], s, each: /creature$/i.test(m[0]) }; }),
   S(/^(.+?) blocks (~)$/i, m => { const s = subject(m[1]); return s && { on: ['blocks'], s, blocked: 'self' }; }),
   S(/^(.+?) becomes? blocked(?: by (a creature))?$/i, m => { const s = subject(m[1]); return s && { on: ['becomesBlocked'], s, each: !!m[2] }; }),
@@ -577,11 +596,13 @@ const RULE_RE = RULES.map(r => r.replace(/'/g, "['’]")).sort((a, b) => b.lengt
 
 const STATICS = [
   S(new RegExp(`^(.+?) gets? ${PTs} for each (.+)$`, 'i'), m => { const a = affected(m[1]), n = forEach(m[4]); return a && n && { affects: a, mods: [{ layer: '7c', p: { times: +m[2], of: n }, t: { times: +m[3], of: n } }] }; }),
+  S(/^(.+?) (?:each )?gets? ([+-])x\/([+-])x, where x is (.+)$/i, m => { const f = m[1].match(/^~ and ((?:enchanted|equipped) creature)$/i), n = bigAmount(m[4]); if (n == null) return null; const v = q => q === '-' ? { minus: n } : n, mods = [{ layer: '7c', p: v(m[2]), t: v(m[3]) }]; if (f) return [{ affects: 'self', mods }, { affects: 'attached', mods }]; const a = affected(m[1]); return a && { affects: a, mods }; }),
   S(new RegExp(`^(.+?) gets? ${PTs}(?:,? and (?:has|have) (.+))?$`, 'i'), m => { const a = affected(m[1]); if (!a) return null; const mods = [plus([+m[2], +m[3]])]; if (m[4]) { const g = grants(m[4]); if (!g) return null; mods.push(...g); } return { affects: a, mods }; }),
   S(/^(.+?) (?:has|have) (.+)$/i, m => { const a = affected(m[1]); if (!a) return null; if (/^base power and toughness (\d+)\/(\d+)$/i.test(m[2])) { const q = m[2].match(/(\d+)\/(\d+)/); return { affects: a, mods: [{ layer: '7b', p: +q[1], t: +q[2] }] }; } const g = grants(m[2]); return g && { affects: a, mods: g }; }),
   S(/^(.+?) loses? all abilities(?: and (?:has|have) base power and toughness (\d+)\/(\d+))?$/i, m => { const a = affected(m[1]); return a && { affects: a, mods: [{ layer: 6, loseAll: true }, ...(m[2] ? [{ layer: '7b', p: +m[2], t: +m[3] }] : [])] }; }),
   S(/^~'s power and toughness are each equal to (.+)$/i, m => { const n = bigAmount(m[1]); return n != null && { affects: 'self', cda: true, mods: [{ layer: '7a', p: n, t: n }] }; }),
   S(/^~'s power is equal to (.+?) and its toughness is equal to that number plus (\d+)$/i, m => { const n = bigAmount(m[1]); return n != null && { affects: 'self', cda: true, mods: [{ layer: '7a', p: n, t: { plus: +m[2], of: n } }] }; }),
+  S(/^~'s power is equal to the number of card types among cards in all graveyards and its toughness is equal to that number plus 1$/i, () => ({ affects: 'self', cda: true, mods: [{ layer: '7a', p: { typesInGraves: true }, t: { plus: 1, of: { typesInGraves: true } } }] })),
   S(/^~'s power is equal to (.+)$/i, m => { const n = bigAmount(m[1]); return n != null && { affects: 'self', cda: true, mods: [{ layer: '7a', p: n }] }; }),
   S(/^(.+?) (?:are|is) (Plains|Islands?|Swamps?|Mountains?|Forests?|an? (?:Plains|Island|Swamp|Mountain|Forest))( in addition to (?:its|their) other(?: land)? types)?$/i, m => { const a = affected(m[1]); return a && { affects: a, mods: [{ layer: 4, [m[3] ? 'addSubs' : 'landType']: m[3] ? [singular(m[2].replace(/^an? /i, ''))] : singular(m[2].replace(/^an? /i, '')) }] }; }),
   S(/^(.+?) (?:are|is) every basic land type(?: in addition to (?:its|their) other(?: land)? types)?$/i, m => { const a = affected(m[1]); return a && { affects: a, mods: [{ layer: 4, addSubs: Object.keys(BASIC_MANA) }] }; }),
@@ -591,6 +612,14 @@ const STATICS = [
   S(/^(.+?) (?:are|is) (artifacts?|enchantments?|creatures?|[A-Z][a-z]+s?) in addition to (?:its|their) other(?: creature)? types$/i, m => { const a = affected(m[1]), w = singular(m[2].replace(/^an? /, '')); return a && { affects: a, mods: [{ layer: 4, [TYPES.includes(w.toLowerCase()) ? 'addTypes' : 'addSubs']: [TYPES.includes(w.toLowerCase()) ? w.toLowerCase() : w] }] }; }),
   S(/^(.+?) (?:are|is) (white|blue|black|red|green|colorless|all colors)( in addition to (?:its|their) other colors)?$/i, m => { const a = affected(m[1]), c = /all/i.test(m[2]) ? ['W', 'U', 'B', 'R', 'G'] : /colorless/i.test(m[2]) ? [] : [COLOR_NAMES[m[2].toLowerCase()]]; return a && { affects: a, mods: [{ layer: 5, [m[3] ? 'addColors' : 'colors']: c }] }; }),
   S(/^you control enchanted (?:creature|permanent|land|artifact|planeswalker)$/i, () => ({ affects: 'attached', mods: [{ layer: 2, control: 'you' }] })),
+  S(/^cards in graveyards lose all abilities$/i, () => ({ zones: 'graveyard', mods: [{ layer: 6, loseAll: true }] })),
+  S(/^all cards that aren't on the battlefield, spells, and permanents are (colorless|the chosen color in addition to their other colors)$/i, m => ({ zones: 'all', affects: parseFilter('permanent'), mods: [{ layer: 5, ...(/less/i.test(m[1]) ? { colors: [] } : { addChosenColor: true }) }] })),
+  S(/^activated abilities of (.+?) can't be activated( unless they're mana abilities)?$/i, m => { const f = parseFilter(m[1]); return f && { affects: f, mods: [{ layer: 6, rule: m[2] ? 'no abilities but mana' : 'no abilities' }] }; }),
+  S(/^creatures with power greater than the number of cards in your hand can't attack$/i, () => ({ affects: parseFilter('creature'), mods: [{ layer: 6, rule: 'attacks only up to hand' }] })),
+  S(/^~ can only attack alone$/i, () => ({ affects: 'self', mods: [{ layer: 6, rule: 'only attacks alone' }] })),
+  S(/^(.+?) can't have (.+?) counters put on them$/i, m => { const a = affected(m[1]); return a && { affects: a, mods: [{ layer: 6, rule: 'no counters', by: m[2].toLowerCase() }] }; }),
+  S(/^counters can't be put on (.+)$/i, m => { const a = affected(m[1]); return a && { affects: a, mods: [{ layer: 6, rule: 'no counters', by: '*' }] }; }),
+  S(new RegExp(`^(.+?) loses? (${KW_LIST})$`, 'i'), m => { const a = affected(m[1]); return a && { affects: a, mods: [{ layer: 6, lose: m[2].toLowerCase() }] }; }),
   S(/^switch each creature's power and toughness$/i, () => ({ affects: parseFilter('creature'), mods: [{ layer: '7d', switch: true }] })),
   S(new RegExp(`^(.+?) (${RULE_RE})(?: except by (.+))?$`, 'i'), m => { const a = affected(m[1]); if (!a) return null; let ex = null; if (m[3]) { ex = parseFilter(m[3]) || (/two or more creatures/i.test(m[3]) ? 'two' : null); if (!ex) return null; } return { affects: a, mods: [{ layer: 6, rule: m[2].toLowerCase().replace(/’/g, "'"), except: ex }] }; }),
   S(/^(.+?) can't be blocked by (.+)$/i, m => { const a = affected(m[1]); const f = /more than one creature/i.test(m[2]) ? 'one' : parseFilter(m[2]); return a && f && { affects: a, mods: [{ layer: 6, rule: "can't be blocked by", by: f }] }; }),
@@ -620,6 +649,20 @@ const REPLACEMENTS = [
   S(/^if you would gain life, you gain (twice that much life|that much life plus (\d+)) instead$/i, m => ({ r: 'gainLife', who: 'you', times: m[2] ? 1 : 2, plus: +(m[2] || 0) })),
   S(/^if you would draw a card, draw two cards instead$/i, () => ({ r: 'draw', who: 'you', times: 2 })),
   S(/^if you would draw a card while your library has no cards in it, you win the game instead$/i, () => ({ r: 'draw', who: 'you', emptyWin: true })),
+  S(/^if one or more counters would be put on (an? .+?), that many plus one of each of those kinds of counters are put on that permanent instead$/i, m => { const s = subject(m[1]); return s && { r: 'counters', counter: '*', s, plus: 1, times: 1 }; }),
+  S(/^if you would get one or more counters, you get that many plus one of each of those kinds of counters instead$/i, () => ({ r: 'counters', player: true, plus: 1, times: 1 })),
+  S(/^if you would put one or more counters on a permanent or player, put twice that many of each of those kinds of counters on that permanent or player instead$/i, () => ({ r: 'counters', counter: '*', s: { filter: parseFilter('permanent') }, player: true, by: 'you', plus: 0, times: 2 })),
+  S(/^if an opponent would put one or more counters on a permanent or player, they put half that many of each of those kinds of counters on that permanent or player instead, rounded down$/i, () => ({ r: 'counters', counter: '*', s: { filter: parseFilter('permanent') }, player: true, by: 'opp', plus: 0, times: 0.5 })),
+  S(/^if a player would draw a card except the first one they draw in each of their draw steps, that player discards a card instead\. if the player discards a card this way, they draw a card\. if the player doesn't discard a card this way, they mill a card$/i, () => ({ r: 'draw', who: 'any', chains: true, notFirst: true })),
+  S(/^if an opponent would draw a card except the first one they draw in each of their draw steps, instead that player skips that draw and you draw a card$/i, () => ({ r: 'draw', who: 'opp', steal: true, notFirst: true })),
+  S(/^if you would draw a card except the first one you draw in each of your draw steps, draw two cards instead$/i, () => ({ r: 'draw', who: 'you', times: 2, notFirst: true })),
+  S(/^if an opponent would draw two or more cards, instead you and that player each draw a card$/i, () => ({ r: 'drawMany' })),
+  S(/^if you would gain life, draw that many cards instead$/i, () => ({ r: 'gainLife', who: 'you', draw: true, times: 1, plus: 0 })),
+  S(/^as ~ enters, you lose life equal to your life total$/i, () => ({ r: 'enters', self: true, loseAllLife: true })),
+  S(/^as ~ enters, turn all other nontoken creatures face down$/i, () => ({ r: 'enters', self: true, turnDown: true })),
+  S(/^each other creature you control enters with a number of additional (\S+) counters on it equal to ~'s power and as an? ([A-Z]\w+) in addition to its other types$/i, m => ({ r: 'enters', filter: parseFilter('other creature you control'), counters: { kind: m[1].toLowerCase(), amount: { stat: 'power', of: { ref: 'self' } } }, addSub: m[2] })),
+  S(/^you may have ~ enter as a copy of any creature card in a graveyard$/i, () => ({ r: 'enters', self: true, copy: parseFilter('creature card'), grave: true })),
+  S(/^you may have ~ enter as a copy of any creature on the battlefield, except its name is ~, it's legendary in addition to its other types, and it has "(.+)"$/i, m => { const g = grants(`"${m[1]}"`); return g && { r: 'enters', self: true, copy: parseFilter('creature'), except: { sakashima: true, abilities: g.map(x => x.add) } }; }),
   S(/^if one or more (\S+) counters would be put on (a .+?|~), (that many plus one|twice that many)(?: \S+ counters)? are put on (?:it|that creature|that permanent) instead$/i, m => { const s = subject(m[2]); return s && { r: 'counters', counter: m[1].toLowerCase(), s, plus: /plus/i.test(m[3]) ? 1 : 0, times: /twice/i.test(m[3]) ? 2 : 1 }; }),
   S(/^if an effect would put one or more counters on a permanent you control, it puts twice that many of those counters on that permanent instead$/i, () => ({ r: 'counters', counter: '*', s: { filter: parseFilter('permanent you control') }, times: 2, plus: 0, effectOnly: true })),
   S(/^if an effect would create one or more (?:(creature) )?tokens under your control, it creates twice that many of those tokens instead$/i, m => ({ r: 'tokens', who: 'you', times: 2, creature: !!m[1] })),
@@ -656,9 +699,26 @@ const PLAYER_RULES = [
   S(/^play with the top card of your library revealed$/i, () => ({ q: 'topRevealed', who: 'you' })),
   S(/^you may play lands from your graveyard$/i, () => ({ q: 'landsFromGrave' })),
   S(/^the "legend rule" doesn't apply to (?:permanents you control|~)$/i, () => ({ q: 'noLegendRule' })),
+  S(/^you can't lose the game and your opponents can't win the game$/i, () => [{ q: 'cantLose', who: 'you' }, { q: 'cantWin', who: 'opp' }]),
+  S(/^you don't lose the game for having 0 or less life$/i, () => ({ q: 'zeroLifeOk', who: 'you' })),
+  S(/^as long as you have 0 or less life, all damage is dealt to you as though its source had infect$/i, () => ({ q: 'infectAtZero', who: 'you' })),
+  S(/^(you|players|your opponents) can't get (?:(poison|energy) )?counters$/i, m => ({ q: 'noPlayerCounters', who: /^you$/i.test(m[1]) ? 'you' : /opp/i.test(m[1]) ? 'opp' : 'any', kind: m[2] })),
+  S(/^as long as ~ is untapped, each spell that would cost less than three mana to cast costs three mana to cast$/i, () => ({ q: 'atLeast3', who: 'any', cond: { c: 'self', filter: parseFilter('untapped permanent') } })),
+  S(/^you may cast (.*?spells)(?: from your hand)?( with mana value less than or equal to the number of lands you control)? without paying their mana costs$/i, m => { const f = parseFilter(m[1]); return f && { q: 'free', who: 'you', filter: f, lands: !!m[2] }; }),
+  S(/^any player may cast (.*?spells(?: with .+?)?) without paying their mana costs and as though they had flash$/i, m => { const f = spellPhrase(m[1]); return f && { q: 'free', who: 'any', filter: f, flash: true }; }),
+  S(/^you can cast spells only during your turn(?: and you can cast no more than two spells each turn)?$/i, m => ({ q: 'spellLimit', who: 'you', yours: true, most: /two/i.test(m[0]) ? 2 : null })),
+  S(/^each player can't draw more than one card each turn$/i, () => ({ q: 'drawLimit', who: 'any', most: 1 })),
+  S(/^(?:each opponent|your opponents) can't draw more than one card each turn$/i, () => ({ q: 'drawLimit', who: 'opp', most: 1 })),
+  S(/^creatures can't attack you(?: or planeswalkers you control)? unless their controller pays \{(\d+)\} for each (?:creature they control that's attacking you|of those creatures)$/i, m => ({ q: 'attackTax', who: 'you', tax: +m[1], walkers: /planeswalkers/i.test(m[0]) })),
+  S(/^each nonland card in your graveyard has escape\. the escape cost is equal to the card's mana cost plus exile three other cards from your graveyard$/i, () => ({ q: 'escape', who: 'you', n: 1, exile: 3 })),
+  S(/^players may spend mana as though it were mana of any color$/i, () => ({ q: 'anyColor', who: 'any' })),
+  S(/^you may spend mana as though it were mana of any color$/i, () => ({ q: 'anyColor', who: 'you' })),
+  S(/^if ~ is in your opening hand, you may begin the game with it on the battlefield$/i, () => ({ q: 'openingHand' })),
   S(/^you may choose not to untap ~ during your untap step$/i, () => ({ q: 'mayNotUntap' })),
 ];
 
+/** "creature spells with mana value 3 or less" */
+function spellPhrase(s) { const m = s.match(/^(.*?spells)( with .+)$/i); if (!m) return parseFilter(s); const a = parseFilter(m[1]), b = parseFilter('permanent' + m[2]); return a && b && { ...b, ...a, alts: a.alts }; }
 // ---------- the whole card ----------
 
 const ABILITY_WORD = /^(?:[A-Z][A-Za-z'’!?, -]{2,40}) — (?=When|Whenever|At |As |If |You |\{|[A-Z])/;
@@ -699,6 +759,7 @@ export function parseText(raw, def) {
     const single = oddKeyword(line, def); if (single) { out.push(...single); continue; }
     if (new RegExp(`^${KW_LIST}$`, 'i').test(line)) { addKeyword(line, out, def); continue; }
     if (ABILITY_WORD.test(line) && !/^[^—]*:/.test(line)) line = line.replace(ABILITY_WORD, '');
+    if (line !== shown) { const odd = oddKeyword(line, def); if (odd) { out.push(...odd.map(a => ({ ...a, text: shown }))); continue; } }
     const ab = ability(line, def, isSpell);
     if (ab) { for (const a of [ab].flat()) { a.text = a.text || shown; out.push(a); } continue; }
     if (isSpell) { spellLines.push(line); continue; }
@@ -710,18 +771,27 @@ export function parseText(raw, def) {
   }
   return out;
 }
+/** Keywords the engine knows by name but doesn't carry out yet. */
+const NOT_YET = new Set(['convoke', 'delve', 'banding', 'myriad', 'riot', 'decayed', 'improvise', 'affinity', 'sunburst', 'provoke', 'exploit', 'soulbond', 'ascend', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'landwalk', 'partner']);
 function addKeyword(k, out, def) {
-  k = k.trim(); out.push(keyword(k));
+  k = k.trim(); out.push(NOT_YET.has(k.toLowerCase()) ? { ...keyword(k), unknown: true } : keyword(k));
   for (const [re, fn] of EXPAND) { const m = k.match(re); if (m) for (const l of fn(m).split(/\n(?!•)/)) { const a = ability(l, def, false); if (a) out.push(...[a].flat().map(x => ({ ...x, text: k, from: k.toLowerCase() }))); else out.push({ kind: 'static', text: k, unknown: true }); } }
 }
 function oddKeyword(line, def) {
   let m;
   const line0 = line.replace(/\.$/, '');
   for (const [re] of EXPAND) if (re.test(line0) && !KEYWORDS.includes(line0.toLowerCase())) { const out = []; addKeyword(line0, out, def); return out; }
+  if (/^enchant creature card in a graveyard$/i.test(line0)) return [{ kind: 'enchant', grave: true, filter: parseFilter('creature'), text: line }];
   if ((m = line0.match(/^enchant (.+)$/i))) { const pl = /^(player|opponent)$/i.test(m[1]), f = pl ? null : parseFilter(m[1]); return [{ kind: 'enchant', filter: f, player: pl ? (/opp/i.test(m[1]) ? 'opp' : 'any') : null, text: line, unknown: !f && !pl }]; }
   if ((m = line0.match(/^equip(?: ([A-Z][a-z]+|legendary creature))?(?: |—)((?:\{[^}]+\})+)$/i))) { const f = parseFilter(`${m[1] ? m[1].replace(/ creature/i, '') + ' ' : ''}creature you control`); return f ? [{ kind: 'activated', equip: true, sorcery: true, cost: { mana: m[2] }, text: line, effectText: 'Attach to target creature you control', effect: { targets: [{ min: 1, max: 1, filter: f, zone: 'battlefield', text: 'target creature you control' }], steps: [{ do: 'attach', to: { ref: 'target', i: 0 } }] } }] : null; }
   if ((m = line0.match(/^(kicker|multikicker)(?: |—)((?:\{[^}]+\})+)$/i))) return [{ kind: 'kicker', cost: m[2], multi: /multi/i.test(m[1]), text: line }];
-  if ((m = line0.match(/^flashback(?: |—)((?:\{[^}]+\})+)$/i))) return [{ kind: 'flashback', cost: m[1], text: line }];
+  if ((m = line0.match(/^flashback(?: |—)(.+)$/i))) { const c = parseCost(m[1]); if (!c) return [{ kind: 'flashback', cost: '', text: line, unknown: true }]; const { mana, ...other } = c; return [{ kind: 'flashback', cost: mana || '', other: Object.keys(other).length ? other : null, text: line }]; }
+  if ((m = line0.match(/^suspend (\d+)—((?:\{[^}]+\})+)$/i))) return [{ kind: 'suspend', n: +m[1], cost: m[2], text: line }];
+  if ((m = line0.match(/^dredge (\d+)$/i))) return [{ kind: 'dredge', n: +m[1], text: line }];
+  if ((m = line0.match(/^evoke(?: |—)(.+)$/i))) { const c = parseCost(m[1]); return [{ kind: 'altcost', name: 'evoke', label: 'evoke', flag: 'evoked', cost: c, text: line, unknown: !c }, { ...ability('When ~ enters, if its evoke cost was paid, sacrifice it.', def, false), text: line }]; }
+  if ((m = line0.match(/^dash ((?:\{[^}]+\})+)$/i))) return [{ kind: 'altcost', name: 'dash', label: 'dash', flag: 'dashed', cost: { mana: m[1] }, text: line }];
+  if ((m = line0.match(/^bestow ((?:\{[^}]+\})+)$/i))) return [{ kind: 'altcost', name: 'bestow', label: 'bestow', cost: { mana: m[1] }, text: line }];
+  if ((m = line0.match(/^echo(?: |—)(.+)$/i))) { const c = parseCost(m[1]); return [{ kind: 'triggered', trig: { on: ['step'], step: 'upkeep', whose: 'you' }, cond: { c: 'echoDue' }, effect: { targets: [], steps: [{ do: 'mark', mark: 'echo' }, { do: 'special', fn: 'unlessPay', cost: c, steps: [{ do: 'sacrificeIt', what: { ref: 'self' } }], text: `Pay the echo cost ${m[1]}` }] }, effectText: line, text: line, unknown: !c }]; }
   if ((m = line0.match(/^(?:(basic land|plains|island|swamp|mountain|forest|[A-Z][a-z]+))cycling ((?:\{[^}]+\})+)$/i))) return [{ kind: 'activated', zone: 'hand', cycling: true, cost: { mana: m[2], discardSelf: true }, text: line, effect: { targets: [], steps: [{ do: 'search', filter: parseFilter((/basic/i.test(m[1]) ? 'basic land' : cap(m[1].toLowerCase())) + ' card'), amount: 1, to: 'hand', reveal: true }] } }];
   if ((m = line0.match(/^crew (\d+)$/i))) return [{ kind: 'activated', crew: +m[1], cost: { crew: +m[1] }, text: line, effect: { targets: [], steps: [{ do: 'become', what: { ref: 'self' }, addTypes: ['creature'], keepColor: true, eot: true }] } }];
   if ((m = line0.match(/^morph(?: |—)((?:\{[^}]+\})+)$/i))) return [{ kind: 'morph', cost: m[1], text: line, unknown: true }];
@@ -730,6 +800,7 @@ function oddKeyword(line, def) {
   if (/^changeling$/i.test(line0)) return [keyword(line0)];
   if ((m = line0.match(/^(?:partner with .+|choose a background|doctor's companion|friends forever)$/i))) return [{ ...keyword(line0) }];
   if (/^(?:~|this spell) can't be countered$/i.test(line0)) return [{ kind: 'cantCounter', text: line }];
+  if ((m = line0.match(/^this spell costs ((?:\{[^}]+\})+) more to cast for each target beyond the first$/i))) return [{ kind: 'strive', cost: m[1], text: line }];
   if ((m = line0.match(/^this spell costs \{(\d+|X)\} less to cast(?: for each (.+)|, where X is (.+)| if (.+))?$/i))) { const a = m[2] ? forEach(m[2]) : m[3] ? bigAmount(m[3]) : 1, c = m[4] ? parseCond(m[4]) : null; return a != null && (!m[4] || c) ? [{ kind: 'selfCost', times: m[1] === 'X' ? 1 : +m[1], amount: a, cond: c, text: line }] : null; }
   return null;
 }
@@ -737,14 +808,16 @@ function ability(line, def, isSpell) {
   let m;
   const bare = line.replace(/\.$/, '');
   // triggered
+  if (isSpell && /^At the beginning of (?:your|the) next /.test(line)) return null; // part of what the spell does
   if ((m = line.match(/^(When|Whenever|At) ([^]+)$/i))) {
     const cut = splitTrigger(m[1], m[2]);
     if (cut) {
       let { trig, rest } = cut, cond = null, limit = null, q;
       if ((q = rest.match(/ (?:This ability triggers only once each turn|Do this only once each turn)\.?$/i))) { limit = 1; rest = rest.slice(0, q.index); }
-      if ((q = rest.match(/^if ([^,]+), ([^]+)$/i))) { cond = parseCond(q[1]); const e = cond && parseEffect(cap(q[2])); return { kind: 'triggered', trig, cond, limit, condText: q[1], effect: e, effectText: q[2], text: line, unknown: !e || !cond }; }
+      const whole = SPECIALS.some(([re]) => re.test(rest));
+      if (!whole && (q = rest.match(/^if ([^,]+), ([^]+)$/i))) { cond = parseCond(q[1]); const e = cond && parseEffect(cap(q[2])); return { kind: 'triggered', zone: cond?.c === 'inGraveyard' ? 'graveyard' : undefined, trig, cond, limit, condText: q[1], effect: e, effectText: q[2], text: line, unknown: !e || !cond }; }
       const e = parseEffect(cap(rest));
-      const grave = /~ from your graveyard/i.test(rest) && !trig.on?.some(o => ['dies', 'leaves'].includes(o)) || trig.on?.includes('cycle') && trig.self;
+      const grave = trig.self && trig.from === 'library' ? false : /~ from your graveyard/i.test(rest) && !trig.on?.some(o => ['dies', 'leaves'].includes(o)) || trig.on?.includes('cycle') && trig.self;
       return { kind: 'triggered', trig, limit, effect: e, effectText: rest, text: line, zone: grave ? 'graveyard' : trig.on?.includes('cast') && trig.self ? 'stack' : undefined, unknown: !e };
     }
     const i = line.indexOf(', ');
@@ -768,7 +841,7 @@ function ability(line, def, isSpell) {
   }
   // replacement effects, player rules, static abilities
   for (const [re, fn] of REPLACEMENTS) if ((m = bare.match(re))) { const r = fn(m); if (r) return { kind: 'replacement', ...r, text: line }; }
-  for (const [re, fn] of PLAYER_RULES) if ((m = bare.match(re))) { const r = fn(m); if (r) return { kind: 'playerRule', ...r, text: line }; }
+  for (const [re, fn] of PLAYER_RULES) if ((m = bare.match(re))) { const r = fn(m); if (r) return [r].flat().map(x => ({ kind: 'playerRule', ...x, text: line })); }
   if (!isSpell || /^~ (?:can't be countered)/.test(line)) {
     const st = staticText(bare); if (st) return st.map(s => ({ kind: 'static', ...s, text: line }));
   }
@@ -780,11 +853,11 @@ function staticText(s) {
   else if ((m = s.match(/^(.+?) as long as (.+)$/i))) { cond = parseCond(m[2]); if (!cond) return null; s = m[1]; }
   s = s.replace(/^it (?=gets|has|can)/i, '~ ');
   const parts = [];
-  for (const one of s.split(/\.\s+/)) {
+  for (const one of s.split(/\.\s+(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
     let hit = null;
     for (const [re, fn] of STATICS) { if ((m = one.match(re))) { const r = fn(m); if (r) { hit = r; break; } } }
     if (!hit) { const two = one.match(/^(.+?) (gets? .+?|has .+?|have .+?) and (can't .+|attacks .+)$/i); if (two) { const a = staticText(`${two[1]} ${two[2]}`), b = staticText(`${two[1]} ${two[3]}`); if (a && b) { parts.push(...a, ...b); continue; } } return null; }
-    parts.push(hit);
+    parts.push(...[hit].flat());
   }
   return cond ? parts.map(p => ({ ...p, cond })) : parts;
 }

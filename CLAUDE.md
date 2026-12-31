@@ -5,8 +5,11 @@ It is written for two readers: a person who has never played, and a Claude sessi
 check something that must follow the rules.
 
 This is Project Angelus. What it will be is still being decided with its owner; a playtest simulator that enforces the rules is the
-starting idea. Built so far: `rulebook/`, a chat page that answers rules questions (see `rulebook/README.md`). It reads parts 1 to 11 and 13 of this
-guide, so rebuild and republish it after changing them, and keep the `## number.` headings.
+starting idea. Built so far:
+
+- `playtest/`, a table that enforces the rules, for people in a browser and for Claude on the command line (see `playtest/README.md`).
+- `rulebook/`, a chat page that answers rules questions (see `rulebook/README.md`). It reads parts 1 to 11 and 13 of this
+  guide, so rebuild and republish it after changing them, and keep the `## number.` headings.
 
 **Claude also acts as the owner's rulebook on hand.** For a rules question: give the answer first, then the reason step by step, then the rule numbers.
 Quote the exact rule when there's an argument to settle. Say where the other player is half right. Finish with one sentence they can say at the table.

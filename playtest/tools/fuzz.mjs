@@ -7,6 +7,8 @@ import { autoAnswer } from '../engine/auto.js';
 import { rng } from './rng.mjs';
 const games = +process.argv[2] || 100, from = +process.argv[3] || 1, any = process.argv.includes('--any');
 const pool = [...new Set(loadAll().values())].filter(c => c.cmd === 'legal' && !makeDefs(c)[0].types.includes('land') && (any || makeDefs(c).every(d => d.abilities.every(a => !a.unknown))));
+// --hard: half of every deck comes from this list of names, one a line
+const hardAt = process.argv.indexOf('--hard'), hard = hardAt < 0 ? [] : (await import('node:fs')).readFileSync(process.argv[hardAt + 1], 'utf8').split('\n').map(n => loadAll().get(n.trim().toLowerCase())).filter(c => c && !makeDefs(c)[0].types.includes('land'));
 const BASIC = { W: 'plains', U: 'island', B: 'swamp', R: 'mountain', G: 'forest' };
 function check(g, total) {
   const s = g.s, seen = new Set();
@@ -23,7 +25,7 @@ for (let seed = from; seed < from + games; seed++) {
   const r = rng(seed), n = [2, 2, 3, 4][seed % 4]; let g;
   const players = Array.from({ length: n }, (_, i) => {
     const cols = ['W', 'U', 'B', 'R', 'G'].sort(() => r() - 0.5).slice(0, 2), deck = [];
-    while (deck.length < 24) { const c = pool[Math.floor(r() * pool.length)]; if ([...c.i].every(x => cols.includes(x)) && makeDefs(c)[0].cost && makeDefs(c)[0].cost.length < 19) deck.push(c); }
+    while (deck.length < 24) { const from = hard.length && r() < .5 ? hard : pool, c = from[Math.floor(r() * from.length)]; if ([...c.i].every(x => cols.includes(x)) && makeDefs(c)[0].cost && makeDefs(c)[0].cost.length < 19) deck.push(c); }
     for (let k = 0; k < 16; k++) deck.push(loadAll().get(BASIC[cols[k % 2]])); return { name: 'P' + i, deck };
   });
   const t0 = Date.now();

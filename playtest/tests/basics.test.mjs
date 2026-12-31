@@ -64,3 +64,10 @@ test('a game replays exactly from its record, and that is also undo', async () =
   while (s.game.decision && n++ < 150) s.auto(); const a = JSON.stringify(s.game.s.log), copy = Session.load(s.save(), card);
   eq(JSON.stringify(copy.game.s.log), a); s.undo(); copy.undo(); eq(JSON.stringify(copy.game.s.log), JSON.stringify(s.game.s.log)); assert.ok(s.game.record.length < 150);
 });
+
+test('Identical triggers don\'t ask for an order; ones about "it" still do', () => {
+  const t = table([{ field: ['Krenko, Mob Boss', 'Goblin Chieftain', 'Impact Tremors'] }, {}, {}]).use('Krenko, Mob Boss').pass(3);
+  assert.equal(t.q.kind, 'priority'); assert.deepEqual(t.stack(), ['Impact Tremors', 'Impact Tremors']); t.resolve(); assert.deepEqual([t.life(0), t.life(1), t.life(2)], [20, 18, 18]);
+});
+
+test('By hand: a creature can be made ready to attack', () => { const t = table([{ field: ['Krenko, Mob Boss'] }, {}], { sick: true }); assert.ok(!t.q.actions.some(a => /Krenko/.test(a.label) && a.type === 'activate' && !a.no)); t.hand({ op: 'ready', id: t.id('Krenko, Mob Boss') }).use('Krenko, Mob Boss').resolve(); assert.equal(t.ids('Goblin Token').length || Object.values(t.g.s.objs).filter(o => o.token).length, 1); });

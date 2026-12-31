@@ -16,10 +16,9 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 
 ## Progress
 
-- **Done:** rules engine (44 tests, hundreds of random games without a crash), the browser table with stack panel, trigger popup, manual moves, 2 to 4 players
-  (branch `feature/playtest-stack`), command line (`tools/play.mjs`), screenshots (`tools/shoot.cjs scene.cjs outdir [--video] [--phone]`).
-- **Done:** speech to script to test video (`video/`, branch `feature/video-script`, on top of the playtest branch).
-- **Next, playtest:** a serious polish of the table (the owner says it needs a lot of work), browser tests for dragging and the by-hand menu, playing whole games from
-  the command line, banding and more of guide parts 11 and 13 as tests. Then merge to `main` (the owner agreed: when finished and all tests pass).
-- **After that:** a new branch for recognising more triggers: `node tools/coverage.mjs --kind triggers --top 40` shows what's missing.
-- **Next, video:** Whisper as the listener (needs huggingface.co allowed), a recording of the owner's own voice as the real test, goblin art of their own.
+- **Rules:** 107 tests. 111 of a list of 128 famously awkward cards run by themselves (Animate Dead with Worldgorger Dragon, Chains of Mephistopheles, Teferi's Protection, Living End, Panglacial Wurm and so on).
+- **All cards:** about 43% need no hand at all. The rest say so and give you a "by hand" step.
+- **Not built yet, and the card says so:** banding, morph and other face-down casting, controlling another player's turn, cards from outside the game.
+- **Random games:** `node tools/fuzz.mjs 60 1 --hard list.txt` plays games full of awkward cards and checks that no card is lost.
+- **Real browser:** `python3 tools/build.py && node tools/shoot.cjs tests/table.scene.cjs /tmp/shots` drags cards, opens menus and answers boxes with a real pointer (15 checks).
+- **Next:** a smarter automatic player, then recognising triggers in videos.

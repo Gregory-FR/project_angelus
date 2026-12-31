@@ -26,7 +26,7 @@ t.step = (how, n = 999) => {
   while (guard++ < 3000 && g.decision && !g.s.over) {
     const q = g.decision, done = count() - start;
     if (q.kind === 'priority') { if (done >= n) break; if (!g.s.zones.stack.length && !(how === 'all' && g.s.combat)) break; g.answer({ do: 'pass' }); }
-    else if (q.kind === 'choose') { const yes = q.options.find(o => o.key === 'yes' || /^yes/i.test(o.label)), aim = story.target && q.options.find(o => o.key === story.target); g.answer({ pick: aim ? [aim.key] : yes ? [yes.key] : q.options.slice(0, Math.max(q.min ?? 1, /order/i.test(q.title) ? q.options.length : 0)).map(o => o.key) }); }
+    else if (q.kind === 'choose') { const yes = q.options.find(o => o.key === 'yes' || /^yes/i.test(o.label)), want = typeof story.target === 'function' ? story.target(t, q) : story.target, aim = want && q.options.find(o => o.key === want); g.answer({ pick: aim ? [aim.key] : yes ? [yes.key] : q.options.slice(0, Math.max(q.min ?? 1, /order/i.test(q.title) ? q.options.length : 0)).map(o => o.key) }); }
     else if (q.kind === 'block') g.answer({ blocks: {} });
     else if (q.kind === 'attack') g.answer({ attacks: {} });
     else throw new Error(`Don't know how to answer: ${q.kind} ${q.title}`);

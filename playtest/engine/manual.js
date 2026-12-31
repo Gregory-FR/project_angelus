@@ -24,6 +24,7 @@ export const manualMethods = {
         else { const map = yield* this.moveAll(ids.map(id => ({ id, to: m.to, where, controller: m.controller ?? (m.to === 'battlefield' ? this.obj(id).controller : undefined), tapped: m.tapped, faceDown: m.faceDown, silent: true }))); Object.values(map).forEach(place); }
         this.dirty(); return;
       }
+      case 'ready': { const ids = [].concat(m.id).map(Number); ids.forEach(onField); ids.forEach(i => { this.obj(i).since = -1; }); this.dirty(); if (!m.quiet) say(`${ids.map(i => this.name(i)).join(', ')} counts as here since last turn.`); return; }
       case 'tap': case 'untap': { const ids = [].concat(m.id).map(Number); ids.forEach(onField); if (m.quiet) { ids.forEach(i => { this.obj(i).tapped = m.op === 'tap'; }); this.dirty(); } else m.op === 'tap' ? this.tapAll(ids) : this.untapAll(ids); say(`${by} ${m.op}s ${ids.map(i => this.name(i)).join(', ')}.`); return; }
       case 'counters': {
         const n = Math.trunc(+m.n) || 0, kind = String(m.kind || '+1/+1').toLowerCase().slice(0, 30);
@@ -44,7 +45,7 @@ export const manualMethods = {
       }
       case 'copy': { const o = onField(m.id); yield* this.makeTokens(+(m.player ?? q.player), o.def, 1, {}); return; }
       case 'attach': { const o = onField(m.id); if (m.to == null) o.attachedTo = null; else { if (!isPlayer(m.to)) onField(m.to); o.attachedTo = isPlayer(m.to) ? m.to : +m.to; o.ts = this.s.ts++; } this.dirty(); say(`${this.name(o.id)} is ${m.to == null ? 'detached' : `attached to ${this.name(o.attachedTo)}`}.`); return; }
-      case 'control': { const o = onField(m.id); o.controller = +m.player; this.dirty(); this.field(); say(`${this.player(+m.player).name} now controls ${this.name(o.id)}.`); return; }
+      case 'control': { const o = onField(m.id); o.controller = +m.player; delete o.pos; this.dirty(); this.field(); say(`${this.player(+m.player).name} now controls ${this.name(o.id)}.`); return; }
       case 'flip': { const o = need(m.id); if (o.faceDown) o.faceDown = false; else if (o.defs?.length > 1) o.def = o.defs[(o.def.face + 1) % o.defs.length]; else o.faceDown = true; this.dirty(); say(`${by} turns ${this.name(o.id)} over.`); return; }
       case 'pt': { const o = onField(m.id); this.addFx(m.by ?? q.player, o.id, [o.id], [{ layer: '7c', p: Math.trunc(+m.p) || 0, t: Math.trunc(+m.t) || 0 }], m.forever ? null : 'eot'); say(`${this.name(o.id)} gets ${m.p}/${m.t}${m.forever ? '' : ' until end of turn'}.`); return; }
       case 'ability': { // put any text on the stack; if the reader understands it, it resolves by itself

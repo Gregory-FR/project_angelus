@@ -50,6 +50,7 @@ export function parseFilter(phrase) {
       take(/^(?:another|other) /i, () => { f.other = true; }),
       take(/^(tapped|untapped|attacking|blocking|enchanted|equipped|modified) (?!or )/i, x => { f[x[1].toLowerCase()] = true; }),
       take(/^attacking or blocking /i, () => { f.inCombat = true; }),
+      take(/^face-down /i, () => { f.facedown = true; }),
       take(/^nontoken /i, () => { f.token = false; }),
       take(/^(?:creature )?token(?= )/i, x => { f.token = true; if (/creature/i.test(x[0])) f.needType = ['creature']; }),
       take(/^(legendary|basic|snow) /i, x => { (f.supers ||= []).push(x[1][0].toUpperCase() + x[1].slice(1).toLowerCase()); }),
@@ -121,6 +122,8 @@ export function matches(f, ch, ctx = {}) {
   if (f.enchanted && !ch.enchanted || f.equipped && !ch.equipped) return false;
   if (f.modified && !(ch.enchanted || ch.equipped || Object.values(ch.counters || {}).some(n => n > 0))) return false;
   if (f.token !== undefined && !!ch.token !== f.token) return false;
+  if (f.facedown && !ch.faceDown) return false;
+  if (f.costs && !f.costs.includes(ch.cost)) return false;
   if (f.needType && !f.needType.every(t => ch.types.includes(t))) return false;
   if (f.supers && !f.supers.every(t => ch.supertypes.includes(t))) return false;
   if (f.notSupers && f.notSupers.some(t => ch.supertypes.includes(t))) return false;

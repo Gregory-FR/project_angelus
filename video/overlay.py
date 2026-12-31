@@ -63,7 +63,8 @@ def comet(good, dx, dy, k=1.0):
 
 def grow(text, now, most):
     """'Ana loses 4 life' after 1 of 4 triggers: 'Ana loses 1 life'. A number that doesn't divide evenly stays as it is."""
-    return re.sub(r"\d+", lambda m: str(int(m[0]) * now // most) if int(m[0]) % most == 0 and int(m[0]) else m[0], text)
+    s = re.sub(r"\d+", lambda m: str(int(m[0]) * now // most) if int(m[0]) % most == 0 and int(m[0]) else m[0], text)
+    return re.sub(r"\b1 (counter|token|card)s\b", r"1 \1", s)
 
 
 def plate(name, colour, life, delta=None, right=False, k=1.0):

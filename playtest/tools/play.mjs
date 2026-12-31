@@ -5,6 +5,7 @@
 //   node tools/play.mjs pick 1 3             picks from a list (nothing: pick none)      n 4   chooses a number
 //   node tools/play.mjs attack 12:p1 14:p1   block 20:12   split 20:2 p1:4   auto   cancel   done
 //   node tools/play.mjs pass [n]             passes n times, or until something is asked   (to STEP: passes until that step)
+//   node tools/play.mjs go                   passes until it's your main phase, something of another player is on the stack, or you are asked
 //   node tools/play.mjs hand '{"op":"move","id":12,"to":"graveyard"}'     undo [n]     log [n]     why cast:12     load FILE
 import { readFileSync, writeFileSync } from 'node:fs';
 import { Session } from '../engine/session.js';
@@ -51,9 +52,13 @@ try {
   else if (cmd === 'attack') s.answer({ attacks: Object.fromEntries(a.map(pair)) }); else if (cmd === 'block') { const b = {}; for (const x of a) { const [k, v] = pair(x); (b[k] ||= []).push(+v); } s.answer({ blocks: b }); }
   else if (cmd === 'split') { const v = Object.fromEntries((q.options || []).map(o => [o.key, 0])); for (const x of a) { const [k, n] = pair(x); v[k] = +n; } s.answer({ split: a.length ? v : q.suggest }); }
   else if (cmd === 'pass') { const n = +a[0] || 1; for (let i = 0; i < n && g().decision?.kind === 'priority'; i++) { s.answer({ do: 'pass' }); runAuto(); } }
+  else if (cmd === 'go') { // passes until somebody else puts something on the stack, it's your main phase, or there is a question
+    let n = 0; const mine = () => { const d = g().decision; if (!d || d.kind !== 'priority') return true; const st = g().s.zones.stack; if (st.length) return g().obj(st.at(-1)).controller !== d.player; return g().s.active === d.player && ['main1', 'main2'].includes(g().s.step); };
+    do { if (g().decision?.kind !== 'priority') break; s.answer({ do: 'pass' }); runAuto(); } while (!mine() && n++ < 200); }
   else if (cmd === 'to') { let n = 0; do { const d = g().decision; if (d?.kind !== 'priority') break; s.answer({ do: 'pass' }); runAuto(); } while (g().s.step !== a[0] && n++ < 200); }
   else if (cmd === 'cancel') s.answer({ cancel: true }); else if (cmd === 'done') s.answer({ done: true }); else if (cmd === 'auto') s.answer({ auto: true }); else if (cmd === 'hand') s.answer({ manual: JSON.parse(a.join(' ')) });
-  else if (cmd === 'undo') s.undo(+a[0] || 1); else if (cmd === 'why') console.log(g().whyNot(q.player, a[0]) || 'That is allowed.');
+  else if (cmd === 'undo') for (let i = 0; i < (+a[0] || 1); i++) do s.undo(); while (g().record.length && meta.auto.includes(g().decision?.player)); // back to your own last decision
+  if (cmd === 'why') console.log(g().whyNot(q.player, a[0]) || 'That is allowed.');
 } catch (e) { console.log('NOT ALLOWED: ' + e.message); }
-runAuto(); save();
+if (cmd !== 'undo') runAuto(); save();
 if (cmd === 'log') console.log(g().s.log.slice(-(+a[0] || 30)).map(l => l.text).join('\n')); else { const n = g().s.log.slice(cmd === 'undo' || cmd === 'show' ? 1e9 : before); if (n.length) console.log(n.map(l => '  · ' + l.text).join('\n') + '\n'); show(); }
