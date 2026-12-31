@@ -73,6 +73,7 @@ export const triggerMethods = {
       case 'attacks': {
         const r = subj(e.id, e.ch); if (!r.ok) return null;
         if (t.alone && e.total !== 1 || t.firstThisTurn && e.nth !== 1) return null;
+        if (t.mostLife && (!isPlayer(e.to) || this.alive().some(i => this.player(i).life > this.player(num(e.to)).life))) return null;
         if (t.others) { const o = e.all.filter(x => x !== e.id && (!t.greater || (this.ch(x)?.power ?? 0) > (e.ch.power ?? 0))); if (o.length < t.others) return null; }
         if (t.defender === 'you' && e.defending !== you || t.defender === 'opp' && e.defending === you) return null;
         return { ...it, that: e.defending, defending: e.defending, attacked: e.to, isSelf: r.isSelf };
@@ -119,6 +120,8 @@ export const triggerMethods = {
       case 'tokenMade': return e.player === you && matches(t.filter, this.ch(e.id), ctx) ? { ...it } : null;
       case 'activate': { if (!who(t.who, e.player, you)) return null; const r = subj(e.source, this.ch(e.source)); return r.ok ? { it: [e.source], that: e.player } : null; }
       case 'tappedForMana': { const r = subj(e.id, e.ch); return r.ok && who(t.who, e.player, you) ? { ...it, that: e.player } : null; }
+      case 'level': return e.id === c.id && e.level === t.level ? { ...it } : null;
+      case 'exploits': return e.id === c.id ? { ...it } : null;
       case 'chapter': return e.id === c.id && t.chapters.includes(e.chapter) ? { ...it } : null;
       default: return null;
     }

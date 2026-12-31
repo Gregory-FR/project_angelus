@@ -75,6 +75,7 @@ export const CONDS = [
   R(/^(?:it|~) was cast from exile$/i, () => ({ c: 'castFrom', zone: 'exile' })),
   R(/^(?:it|~) was cast from your hand$/i, () => ({ c: 'castFrom', zone: 'hand' })),
   R(/^you have the city's blessing$/i, () => ({ c: 'blessed' })),
+  R(/^there are (\w+) or more cards in your graveyard$/i, m => ({ c: 'grave', n: toNumber(m[1]) })),
   R(/^it's the first combat phase of the turn$/i, () => ({ c: 'num', a: { did: 'combats', of: 'all' }, op: '<=', n: 1 })),
   R(/^you control the (creature|artifact|permanent) with the greatest (power|toughness|mana value) or tied for the greatest (?:power|toughness|mana value)$/i, m => ({ c: 'greatestMine', filter: parseFilter(m[1]), stat: STAT[m[2].toLowerCase()] })),
   R(/^its (power|toughness|mana value) (?:is|was) (\d+) or (greater|less|more)$/i, m => ({ c: 'num', a: { stat: STAT[m[1].toLowerCase()], of: it }, op: cmpOf(m[3]), n: +m[2], needs: 'it' })),
@@ -154,20 +155,53 @@ const COPY_EXCEPT = s => { // what a copy has different (707.9)
     const t = raw.trim(); let m; if (!t) continue;
     if (/^(?:it|the token|that token)(?:'s| is)(?: not|n't) legendary$|^(?:it|the token) isn't legendary$|^they(?:'re not| aren't) legendary$/i.test(t)) e.notLegendary = true;
     else if ((m = t.match(/^(?:it|the token|they)? ?(?:has|have|gains?) (.+)$/i)) && allKw(m[1])) e.kw.push(...allKw(m[1]));
+    else if ((m = t.match(/^it's an? (\d+)\/(\d+)(?: ((?:white|blue|black|red|green)))?((?: [A-Z][a-z]+)*)( in addition to its other (?:colors and )?types)?$/))) { e.pt = [+m[1], +m[2]]; if (m[3] && /colors and/.test(m[5] || '')) (e.addColors ||= []).push(COLOR_NAMES[m[3]]); else if (m[3]) e.colors = [COLOR_NAMES[m[3]]]; const l = m[4].trim().split(' ').filter(Boolean); if (l.length) { if (m[5]) (e.addSubs ||= []).push(...l); else e.creatureSubs = l; } }
     else if ((m = t.match(/^it's an? (artifact|enchantment|creature|[A-Z][a-z]+) in addition to its other types$/i))) { TYPES.includes(m[1].toLowerCase()) ? (e.addTypes ||= []).push(m[1].toLowerCase()) : (e.addSubs ||= []).push(m[1]); }
     else return null;
   }
   return e;
 };
 const ONCE = new Set(['draw', 'gainLife', 'loseLife', 'mill', 'damage', 'counters', 'token', 'scry', 'surveil', 'discard']);
+/** "Spend this mana only to cast creature spells or activate abilities of creatures" -> what it may pay for */
+function onlyFor(s) {
+  let m, un = false; if ((m = s.match(/^(.+?),? and that spell can't be countered$/i))) { un = true; s = m[1]; }
+  if ((m = s.match(/^can't: cast an? (.+? spell)$/i))) { const f = parseFilter(m[1]); return f && { not: f }; }
+  m = s.match(/^(?:cast (.+? spells?|spells?))?(?:(?:^| or )activate (?:an ability|abilities)(?: of (?:an? )?(.+?)(?: sources?)?)?)?$/i); if (!m || !m[0]) return null;
+  const one = t => parseFilter(t.replace(/ sources?( of the chosen type)?$/i, '$1').replace(/^(.+?) sources? (of .+)$/i, '$1 $2')), a = m[1] ? parseFilter(m[1]) : null, act = / activate |^activate /i.test(m[0]), b = m[2] ? one(m[2]) : null; if (m[1] && !a || m[2] && !b || un && !a) return null;
+  return { cast: a, act: act ? b || 'any' : null, un };
+}
 export const CLAUSES2 = [
+  R(/^add (.+?)\. (spend this mana only to (.+)|this mana can't be spent to (.+)|until end of turn, you don't lose this mana as steps and phases end)$/i, (m, p) => {
+    const l = clause('add ' + m[1], p); if (!l || l.length !== 1 || l[0].do !== 'mana') return null; if (/^until/i.test(m[2])) return [{ ...l[0], keep: true }]; const o = onlyFor(m[3] || 'can\'t: ' + m[4]); return o && [{ ...l[0], only: o }];
+  }),
+  R(/^add (?:x|(two|three|four|five)) mana in any combination of (?:colors|((?:\{[WUBRG]\}(?:, |,? and\/or )?)+))(?:, where x is (.+))?$/i, m => { const n = m[1] ? toNumber(m[1]) : m[3] ? bigAmount(m[3]) : { x: true }; return n != null ? [{ do: 'mana', combo: m[2] ? symbols(m[2]) : W, amount: n }] : null; }),
+  R(/^for each color among (.+?), add one mana of that color$/i, m => { const f = parseFilter(m[1]); return f && !f.card && !f.spell ? [{ do: 'mana', mana: 'eachAmong', filter: f }] : null; }),
+  R(/^add \{([WUBRGC])\} or \{([WUBRGC])\} for each (.+)$/i, m => { const n = forEach(m[3]); return n && [{ do: 'mana', combo: [m[1], m[2]], amount: n }]; }),
+  R(/^choose (target .+)$/i, (m, p) => { const r = ref(m[1], p); return r && r.ref === 'target' ? sp('pick', { what: r }) : null; }),
+  R(/^(~|it|that token|that creature|those tokens|those creatures|they|the token) gains? ([^"]+)$/i, (m, p) => { if (/ (?:until|for as long|this turn)/i.test(m[2])) return null; const r = ref(m[1], p), k = allKw(m[2]); return r && k && !isPlayers(r) ? sp('gainAbility', { what: r, mods: k.map(x => ({ layer: 6, add: keyword(x) })) }) : null; }),
+  R(/^(?:the owner of (.+?) puts it|put (.+?)) (?:on their choice of the top or bottom of (?:their|its owner's) library|on the top or bottom of (?:their|its owner's) library)$/i, (m, p) => { const r = ref(m[1] || m[2], p); return r && !isPlayers(r) ? sp('topOrBottom', { what: r }) : null; }),
+  R(/^put (.+?) into its owner's library (second|third) from the top$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? sp('nthFromTop', { what: r, n: /third/i.test(m[2]) ? 3 : 2 }) : null; }),
+  R(/^(?:change the target of (target .+?) with a single target|(?:you may )?choose new targets for (target .+))$/i, (m, p) => {
+    const s = m[1] || m[2]; let t; if (/^target spell or ability$/i.test(s)) t = { min: 1, max: 1, ability: true, filter: parseFilter('spell'), zone: 'stack', text: s }; else if (/^target (?:activated or triggered )?ability$/i.test(s)) t = { min: 1, max: 1, ability: true, text: s }; else { t = readTarget(s); if (!t || t.zone !== 'stack') return null; }
+    if (m[1]) t.single = true; p.targets.push(t); return sp('retarget', { i: p.targets.length - 1, may: !m[1] });
+  }),
+  R(/^you gain protection from everything until your next turn$/i, () => sp('rulesFor', { rules: [{ q: 'playerProtected', who: 'you' }], until: 'yourTurn' })),
+  R(/^(creatures? .+?|each creature .+?) attacks? this turn if able$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'rule', what: r, rule: 'attacks each combat if able' }] : null; }),
+  R(/^(target .+?|~|it|that creature) attacks? this turn if able$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'rule', what: r, rule: 'attacks each combat if able' }] : null; }),
+  R(/^(?:(you|target player|target opponent|each player|each opponent|that player) )?mills? cards equal to (.+)$/i, (m, p) => { const who = ref(m[1] || 'you', p), a = bigAmount(m[2]); return who && a != null ? [{ do: 'mill', who, amount: a }] : null; }),
+  R(/^(?:(you|target player|target opponent|each player|each opponent|that player) )?mills? half (?:your|their) library, rounded (down|up)$/i, (m, p) => { const who = ref(m[1] || 'you', p); return who && sp('millHalf', { who, up: /up/i.test(m[2]) }); }),
+  R(/^(?:an|each) opponent gains control of ~$/i, m => /^each/i.test(m[0]) ? null : sp('giveAway')),
+  R(/^put any number of cards from your hand on the bottom of your library, then draw that many cards( plus one)?$/i, m => sp('redraw', { plus: m[1] ? 1 : 0 })),
+  R(/^for each (.+? you control), create a token that's a copy of (?:that permanent|that creature|it)$/i, m => { const f = parseFilter(m[1]); return f && !f.card && !f.spell ? sp('copyEach', { filter: f }) : null; }),
+  R(/^(~) becomes a copy of (target .+?)(?:, except (?:it has this ability|(?:he|she|it) has this ability))( until end of turn)?$/i, (m, p) => { const r = ref(m[2], p); return r ? sp('becomeCopy', { of: r, eot: !!m[3], keepThis: true }) : null; }),
+  R(/^put ~ from your hand onto the battlefield( tapped)?$/i, m => sp('meOnto', { tapped: !!m[1] })),
   R(SEARCH, search),
-  // one amount worked out first, then used wherever the text says X
+  // one amount worked out when the text first uses it, then used wherever the text says X
   R(/^(.+), where x is (.+)$/i, (m, p) => {
     const n = bigAmount(m[2]); if (n == null || JSON.stringify(n).includes('"x":true')) return null;
     const before = p.targets.length, inner = sentence(m[1], p, [{ do: 'x' }]); if (!inner || !/"x":true/.test(JSON.stringify(inner)) && !/"X"/.test(JSON.stringify(inner))) return null;
     if (p.targets.length > before && (hasX(p.targets.slice(before)) || JSON.stringify(n).includes('"ref":"it"'))) return null;
-    return [{ do: 'special', fn: 'setX', n }, ...inner];
+    const uses = x => /"x":true|"X"/.test(JSON.stringify(x)), at = inner.findIndex(uses); return [...inner.slice(0, at), { do: 'special', fn: 'setX', n }, ...inner.slice(at)];
   }),
   R(/^(.+?) for each (.+)$/i, (m, p) => {
     if (/\b(?:their|that player)\b/i.test(m[2])) return null;
@@ -244,6 +278,9 @@ export const TRIGGERS2 = [
   R(/^~ enters or is put into a graveyard from the battlefield$/i, () => ({ on: ['enters', 'dies'], s: { self: true } })),
   R(/^you create or sacrifice a token$/i, () => ({ any: [{ on: ['tokenMade'], who: 'you', filter: parseFilter('token') }, { on: ['sacrifice'], who: 'you', s: { filter: parseFilter('token') } }] })),
   R(/^a source you control deals noncombat damage to (an opponent|a player)$/i, m => ({ on: ['damage'], s: { filter: { alts: [{ types: [], subs: [] }], ctrl: 'you' } }, noncombat: true, to: /opp/i.test(m[1]) ? 'opp' : 'player' })),
+  R(/^~ attacks the player with the most life or tied for most life$/i, () => ({ on: ['attacks'], s: { self: true }, mostLife: true })),
+  R(/^(?:~|this Class) becomes level (\d)$/i, m => ({ on: ['level'], level: +m[1] })),
+  R(/^~ exploits a creature$/i, () => ({ on: ['exploits'], s: { self: true } })),
   R(/^~ attacks for the first time each turn$/i, () => ({ on: ['attacks'], s: { self: true }, firstThisTurn: true })),
   R(/^~ attacks or becomes the target of a spell$/i, () => ({ any: [{ on: ['attacks'], s: { self: true } }, { on: ['targeted'], s: { self: true }, by: 'spell' }] })),
   R(/^you tap (?:a|an) (.+?) for mana$/i, m => { const f = parseFilter(m[1]); return f && { on: ['tappedForMana'], s: { filter: f }, who: 'you', mana: true }; }),
@@ -286,7 +323,7 @@ export const REPLACEMENTS2 = [
 // ---------- rules for players ----------
 const during = s => /during your turn/i.test(s) ? 'yours' : null;
 export const RULES2 = [
-  R(/^you have hexproof$/i, () => ({ q: 'playerHexproof', who: 'you' })),
+  R(/^you have (hexproof|shroud)$/i, m => ({ q: /hex/i.test(m[1]) ? 'playerHexproof' : 'playerShroud', who: 'you' })),
   R(/^you and (permanents you control|creatures you control|other creatures you control|planeswalkers you control) have hexproof$/i, m => [{ q: 'playerHexproof', who: 'you' }, { static: `${cap(m[1])} have hexproof` }]),
   R(/^(?:during your turn, )?your opponents can't cast (.*?spells)( during your turn)?$/i, m => { const f = parseFilter(m[1]); return f && { q: 'noCast', who: 'opp', filter: f, during: during(m[0]) }; }),
   R(/^(?:your opponents|each opponent) can't cast spells from anywhere other than their hands?$/i, () => ({ q: 'noCast', who: 'opp', filter: parseFilter('spell'), notHand: true })),

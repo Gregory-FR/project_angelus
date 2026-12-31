@@ -12,11 +12,52 @@ export function exceptDef(d, e) {
   if (!e) return d; const r = { ...d };
   if (e.notLegendary) r.supertypes = d.supertypes.filter(x => x !== 'Legendary');
   if (e.addTypes) r.types = [...new Set([...d.types, ...e.addTypes])]; if (e.addSubs) r.subtypes = [...new Set([...d.subtypes, ...e.addSubs])];
+  if (e.creatureSubs) r.subtypes = e.creatureSubs; if (e.addColors) r.colors = [...new Set([...d.colors, ...e.addColors])];
   if (e.pt) [r.power, r.toughness] = e.pt; if (e.colors) r.colors = e.colors; if (e.noCost) r.cost = '';
   return r;
 }
 
 export const moreSteps = {
+  *pick(st, ctx) { this.live(st.what, ctx); },
+  *topOrBottom(st, ctx) { for (const id of this.objsOf(st.what, ctx)) { const [k] = yield* this.choose(this.ch(id).owner, 'place', `${this.name(id)}: top or bottom of your library?`, [{ key: 'top', label: 'Top' }, { key: 'bottom', label: 'Bottom' }]); yield* this.moveAll([{ id, to: 'library', where: k }], ctx); } },
+  *nthFromTop(st, ctx) { for (const id of this.objsOf(st.what, ctx)) { const m = yield* this.moveAll([{ id, to: 'library', where: 'top' }], ctx), n = m[id]; if (this.obj(n)?.zone !== 'library') continue; const l = this.player(this.obj(n).owner).library; l.splice(l.indexOf(n), 1); l.splice(st.n - 1, 0, n); this.dirty(); } },
+  /** New targets for something on the stack (115.7). Its controller stays the same; the new ones must be legal for it. */
+  *retarget(st, ctx) {
+    const o = this.obj(ctx.targets?.[st.i]?.[0]); if (o?.zone !== 'stack' || !o.targets?.flat().length) return; const eff = o.effect || o.ability?.effect || this.castEffect(o.def); if (!eff?.targets) return;
+    for (const [i, now] of o.targets.entries()) for (const [k, was] of now.entries()) {
+      const l = this.candidates(o.controller, eff.targets[i], o).filter(x => x === was || !now.includes(x)); if (!st.may && l.some(x => x !== was)) l.splice(0, l.length, ...l.filter(x => x !== was)); if (l.length < 2 && l[0] === was || !l.length) continue;
+      const [n] = yield* this.choose(ctx.you, 'target', `${this.name(o.id)}: choose ${st.may ? 'a' : 'the'} new target${st.may ? `, or ${this.name(was)} again` : ''}`, l.map(x => this.opt(x)), { source: ctx.self }); if (n !== was) { if (o.division?.[was] !== undefined) { o.division = { ...o.division, [n]: o.division[was] }; delete o.division[was]; } now[k] = n; this.log(`${this.name(o.id)} now targets ${this.name(n)}.`); }
+    } this.dirty(); this.targetedEvents(o);
+  },
+  *millHalf(st, ctx) { for (const p of this.playersOf(st.who, ctx)) { const n = this.player(p).library.length / 2; yield* this.mill(p, st.up ? Math.ceil(n) : Math.floor(n)); } },
+  *giveAway(st, ctx) { if (this.obj(ctx.self)?.zone !== 'battlefield') return; const [k] = yield* this.choose(ctx.you, 'opponent', `Which opponent gains control of ${this.name(ctx.self)}?`, this.opponents(ctx.you).map(i => this.opt(pk(i)))); if (k) { this.addFx(ctx.you, ctx.self, [ctx.self], [{ layer: 2, control: +k.slice(1) }], null); this.field(); this.log(`${this.name(k)} gains control of ${this.name(ctx.self)}.`); } },
+  *redraw(st, ctx) { const h = this.player(ctx.you).hand, r = h.length ? yield* this.choose(ctx.you, 'handToLibrary', 'Put any number of cards from your hand on the bottom of your library', h.map(i => this.opt(i)), { min: 0, max: h.length, ordered: true }) : []; for (const id of r) this.relocate(id, 'library'); this.dirty(); yield* this.draw(ctx.you, r.length + st.plus); },
+  *copyEach(st, ctx) { const l = this.permanents(st.filter, ctx).map(c => this.copyDef(c.id)).filter(Boolean); ctx.it = []; for (const d of l) ctx.it.push(...(yield* this.makeTokens(ctx.you, d, 1))); },
+  *becomeCopy(st, ctx) { const k = this.objsOf(st.of, ctx)[0]; if (this.obj(k)?.zone !== 'battlefield' || this.obj(ctx.self)?.zone !== 'battlefield') return; const d = this.copyDef(k), a = this.obj(ctx.stackId)?.ability; if (!d) return; this.addFx(ctx.you, ctx.self, [ctx.self], [{ layer: 1, copy: { ...d, abilities: [...d.abilities, ...(st.keepThis && a ? [a] : [])] } }], st.eot ? 'eot' : null); this.log(`${ctx.src?.name || 'It'} becomes a copy of ${d.name}.`); },
+  *meOnto(st, ctx) { if (this.obj(ctx.self)?.zone === 'hand') yield* this.moveAll([{ id: ctx.self, to: 'battlefield', controller: ctx.you, tapped: st.tapped }], ctx); },
+  *levelUp(st, ctx) { const o = this.obj(ctx.self); if (o?.zone !== 'battlefield' || (o.level || 1) !== st.n - 1) return; o.level = st.n; this.dirty(); this.log(`${this.name(o.id)} becomes level ${st.n}.`); this.fire([{ type: 'level', id: o.id, level: st.n, ch: this.ch(o.id) }]); },
+  *fading(st, ctx) { const o = this.obj(ctx.self); if (o?.zone !== 'battlefield') return; if (o.counters.fade > 0) { o.counters.fade--; this.dirty(); } else yield* this.sacrificeThese(ctx.you, [ctx.self]); },
+  *vanishing(st, ctx) { const o = this.obj(ctx.self); if (o?.zone !== 'battlefield' || !(o.counters.time > 0)) return; o.counters.time--; this.dirty(); if (!o.counters.time) this.s.pend.push({ controller: ctx.you, source: ctx.self, name: o.def.name, ch: this.ch(ctx.self), ability: { text: 'When the last time counter is removed, sacrifice it.', effect: { targets: [], steps: [{ do: 'sacrificeIt', what: { ref: 'self' } }] } }, ctx: { you: ctx.you, self: ctx.self, it: [], map: {} }, cause: 'its last time counter was removed' }); },
+  /** 702.24: one more age counter, then the cost once for each of them, or it's sacrificed. */
+  *cumulative(st, ctx) {
+    const o = this.obj(ctx.self), you = ctx.you; if (o?.zone !== 'battlefield') return; yield* this.addCounters([{ to: ctx.self, kind: 'age', n: 1 }], { by: you }); const n = o.counters.age || 0;
+    if (st.life) { if (this.player(you).life >= st.life * n && (yield* this.yes(you, `Pay ${st.life * n} life for the cumulative upkeep of ${this.name(ctx.self)}?`))) { yield* this.loseLife([{ player: you, n: st.life * n }]); return; } }
+    else if (yield* this.mayPayMana(you, st.cost.repeat(n), `Pay ${st.cost.repeat(n)} for the cumulative upkeep of ${this.name(ctx.self)}?`)) return;
+    yield* this.sacrificeThese(you, [ctx.self]);
+  },
+  /** 702.116: a copy for each other opponent, tapped and attacking them, exiled at end of combat. */
+  *myriad(st, ctx) {
+    const you = ctx.you, d = this.copyDef(ctx.self) || (ctx.src && null), made = []; if (!d) return;
+    for (const p of this.opponents(you)) if (p !== ctx.defending && (yield* this.yes(you, `Myriad: a copy attacking ${this.player(p).name}?`))) { const l = yield* this.makeTokens(you, d, 1, { tapped: true, attacking: pk(p) }); made.push(...l); }
+    if (made.length) this.s.delayed.push({ at: 'endCombat', made: null, controller: you, source: ctx.self, name: ctx.src?.name || 'Myriad', ch: ctx.src, ability: { text: 'At end of combat, exile those tokens.', effect: { targets: [], steps: [{ do: 'exile', what: { ref: 'it' } }] } }, ctx: { you, self: ctx.self, it: made, map: {} } });
+  },
+  // ---------- mana that may be spent on some things only ----------
+  /** Mana this player can use for what is being paid now: the restricted kind first. */
+  poolOf(p) { const me = this.player(p), sp = (me.special || []).filter(x => this.mayUse(x)); return { letters: [...sp.map(x => x.c), ...me.mana], sp, n: sp.length }; },
+  mayUse(x) { const o = x.only, f = this._payFor; if (!o) return true; const t = (q, ch) => q === 'any' || matches({ ...q, spell: undefined }, ch, { you: x.you, self: null, chosenType: x.type }); if (o.not) return !f?.spell || !t(o.not, f.spell); return !!f && (f.spell ? !!o.cast && t(o.cast, f.spell) : !!o.act && !!f.ability && t(o.act, f.ability)); },
+  spend(p, idx) { const me = this.player(p), { sp, n } = this.poolOf(p), gone = new Set(sp.filter((_, i) => idx.includes(i))); if (this._payFor?.id != null && [...gone].some(x => x.only?.un)) this.obj(this._payFor.id).noCounter = true; me.mana = me.mana.filter((_, i) => !idx.includes(i + n)); me.special = (me.special || []).filter(x => !gone.has(x)); this.dirty(); },
+  *cast(p, id, opt) { const was = this._payFor; try { return yield* this.castIt(p, id, opt); } finally { this._payFor = was; } },
+  *activate(p, id, i, opt) { const was = this._payFor; try { return yield* this.activateIt(p, id, i, opt); } finally { this._payFor = was; } },
   *setX(st, ctx) { ctx.x = Math.max(0, this.num(st.n, ctx)); },
   /** Look at (or reveal) the top cards, take some, put the rest somewhere. */
   *dig(st, ctx) {
@@ -163,6 +204,7 @@ export const moreSteps = {
   /** An activation cost after the effects that make it cheaper. */
   cheaper(p, c, a) {
     let n = 0, least = 0; if (!a.cost?.mana) return a.cost?.mana; for (const [v, r] of this.ruleAbilities('abilityCost')) if ((r.who === 'any' || v.controller === p) && (r.equip ? a.equip : matches(r.filter, c, { you: v.controller, self: v.id }))) { n += r.n; least = Math.max(least, r.least || 0); }
+    if (a.less && (!a.less.cond || this.cond(a.less.cond, { you: p, self: c.id }))) n += a.less.n * this.num(a.less.each, { you: p, self: c.id });
     if (!n) return a.cost.mana; const all = symbols(a.cost.mana), rest = all.filter(y => !/^\d+$/.test(y)), g = all.filter(y => /^\d+$/.test(y)).reduce((x, y) => x + +y, 0), left = Math.max(0, g - n, rest.length ? 0 : Math.min(g, least)); return (left || !rest.length ? `{${left}}` : '') + rest.map(y => `{${y}}`).join('');
   },
   /** Why this player may not cast this right now, because of "can't cast" effects. */
@@ -207,6 +249,8 @@ export const moreSteps = {
       case 'lifeOver': return me.life >= (this.config.players?.[you]?.life ?? this.startLife) + c.n;
       case 'oppPoison': return this.opponents(you).some(i => this.player(i).poison >= c.n);
       case 'castFrom': return !!self?.wasCast && self.castFrom === c.zone;
+      case 'and': return c.list.every(x => this.cond(x, ctx));
+      case 'level': { const l = self?.level || 1; return c.up ? l >= c.n : l === c.n; }
       case 'blessed': return !!me.blessed;
       case 'greatestMine': { const l = [...field.values()].filter(v => matches(c.filter, v, { you })), top = Math.max(...l.map(v => v[c.stat] ?? 0)); return l.some(v => v.controller === you && (v[c.stat] ?? 0) === top); }
     }

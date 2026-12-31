@@ -469,6 +469,7 @@ export const effectMethods = {
   },
   *counterIt(id) {
     const o = this.obj(id); if (o.kind === 'ability') { this.log(`${o.name}'s ability is countered.`); this.offStack(id); return; }
+    if (o.noCounter) { this.log(`${o.def.name} can't be countered.`); return; }
     for (const [c, r] of this.ruleAbilities('noCounter')) if (c.controller === o.controller && matches({ ...r.filter, spell: undefined }, this.ch(id), { you: c.controller, self: c.id, chosenType: this.obj(c.id)?.chosen?.type })) { this.log(`${o.def.name} can't be countered (${c.name}).`); return; }
     if (o.def.abilities.some(a => a.kind === 'cantCounter' || a.kind === 'static' && a.mods?.some(m => m.rule === "can't be countered"))) { this.log(`${o.def.name} can't be countered.`); return; }
     this.log(`${o.def.name} is countered.`); if (o.isCopy) this.offStack(id); else yield* this.moveAll([{ id, to: 'graveyard' }]);

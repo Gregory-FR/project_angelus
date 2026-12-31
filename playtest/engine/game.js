@@ -269,7 +269,7 @@ export class Game {
     if (until === 'eot') s.objsRules = null;
     this.dirty();
   }
-  emptyMana() { for (const p of this.s.players) p.mana = []; }
+  emptyMana() { for (const p of this.s.players) { p.mana = []; p.special = (p.special || []).filter(x => x.keep && this.s.step !== 'cleanup'); } }
   untapAll(ids) { const ev = []; for (const id of ids) { const o = this.obj(id); if (o?.tapped) { o.tapped = false; ev.push({ type: 'untapped', id }); } } this.dirty(); this.fire(ev); }
   tapAll(ids) { const ev = []; for (const id of ids) { const o = this.obj(id); if (o && !o.tapped) { o.tapped = true; ev.push({ type: 'tapped', id }); } } this.dirty(); this.fire(ev); }
   /** Every ability that sets a rule for players: on the battlefield and from emblems. Gives [characteristics, ability]. */
@@ -412,7 +412,7 @@ export class Game {
     return false;
   }
   canTarget(k, by, src) { // by: player, src: characteristics of the source
-    if (isPlayer(k)) return !this.player(+k.slice(1)).lost && !this.playerRule('playerProtected', +k.slice(1)) && (+k.slice(1) === by || !this.playerRule('playerHexproof', +k.slice(1)));
+    if (isPlayer(k)) return !this.player(+k.slice(1)).lost && !this.playerRule('playerProtected', +k.slice(1)) && (+k.slice(1) === by || !this.playerRule('playerHexproof', +k.slice(1))) && !this.playerRule('playerShroud', +k.slice(1));
     const c = this.ch(k); if (!c) return false; const o = this.obj(k);
     if (o?.zone !== 'battlefield') return true;
     if (c.keywords.has('shroud')) return false;
