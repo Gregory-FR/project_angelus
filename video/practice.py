@@ -64,7 +64,7 @@ if __name__ == "__main__":
     for seed in range(seed0, seed0 + n):
         r = random.Random(seed); deck = decks[seed % len(decks)] if seed % 2 else r.sample(pool, 30); voice = VOICES[seed % len(VOICES)]
         with tempfile.TemporaryDirectory() as t:
-            truth = record(talk(r, deck), voice, t + "/a.wav", "--noise" in sys.argv); heard, who = listen.listen(t + "/a.wav", "best", () if "--no-deck" in sys.argv else deck); cues = finder.find(heard, () if "--no-deck" in sys.argv else deck)
+            truth = record(talk(r, deck), voice, t + "/a.wav", "--noise" in sys.argv); heard, who = listen.listen(t + "/a.wav", "best", () if "--no-deck" in sys.argv else deck); cues = finder.find(heard, () if "--no-deck" in sys.argv else deck, ear="whisper" if who == "Whisper" else "sphinx")
         ok, doubt, bad, weak, missed, wrong = score(truth, cues)
         for i, v in enumerate((len(truth), ok, doubt, bad, weak)): tot[i] += v
         print(f"talk {seed} {voice} {'known' if seed % 2 else 'random'}: {len(truth)} names, {ok} found, {doubt} found with a question mark, {bad} wrong, {weak} wrong with a question mark", flush=True)

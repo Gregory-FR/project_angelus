@@ -1,6 +1,6 @@
 """Makes the videos from a script with FFmpeg: a cheap test, a sheet of stills, and, once approved, the real one."""
 import json, math, os, re, subprocess, tempfile, urllib.request
-import cards, script
+import cards, overlay, script
 HERE = script.HERE; STOCK = os.path.join(HERE, "stock"); RATIO = 745 / 1040
 
 
@@ -49,7 +49,7 @@ def art(name, crop=False):
 
 def plan(s, info):
     """Where and when every picture is, in fractions of the screen. One entry for each copy."""
-    show = [c for c in s["cues"] if not c["do"].get("skip")]; W, H = size(s, info); out = []
+    show = [c for c in s["cues"] if not c["do"].get("skip") and not c["do"].get("life") and not c["do"].get("bar")]; W, H = size(s, info); out = []
     for c in show:
         d = {**s["usual"], **{k: v for k, v in c["do"].items() if k != "show"}}
         if "until" in c["do"] : d.pop("long", None)
@@ -88,6 +88,28 @@ def plan(s, info):
     return [o for o in out if o["to"] - o["from"] > .1]
 
 
+def game(s, info, W2, H2):
+    """The frame of a game as a list of pictures in screen dots: {pic, x, y, from, to, move}. Life totals first, then bars."""
+    head = s["head"]; kind = head.get("frame", "none").lower(); who = script.players(head); k = W2 / 1920; fx, fy, fw, fh, side = overlay.FRAMES[kind]; out = []; ky = H2 / 1080
+    if kind != "none":
+        spots = [(fx + (14 if kind != "wide" else 40), 4, False), (fx + fw - (14 if kind != "wide" else 40), 4, True), (fx + (14 if kind != "wide" else 40), 976, False), (fx + fw - (14 if kind != "wide" else 40), 976, True)]; spots = [spots[0], spots[2]] if len(who) == 2 else spots
+        for (name, colour, life), (x, y, right) in zip(who, spots):
+            steps, now = [(0.0, life, None)], life
+            for c in s["cues"]:
+                for n, how, v in c["do"].get("life", ()):
+                    if n == name: new = now + v if how == "change" else v; d = new - now; now = new; steps.append((c["time"], now, d or None))
+            for i, (t, v, d) in enumerate(steps):
+                end = steps[i + 1][0] if i + 1 < len(steps) else info["long"]; cut = min(end, t + 2.6) if d else t
+                for a, b, dd in ((t, cut, d), (cut, end, None)):
+                    if b - a > .02: out.append({"pic": overlay.plate(name, colour, v, dd, right, k), "x": x * k, "y": y * ky, "anchor": "right" if right else "left", "from": a, "to": b, "move": "bump" if dd else "stay"})
+    colours = {n: c for n, c, l in who}; live = []
+    for c in s["cues"]:
+        if not c["do"].get("bar") or c["do"].get("skip"): continue
+        d = c["do"]; a = max(0, c["time"] + d.get("shift", 0)); b = min(info["long"], d["until"] if isinstance(d.get("until"), float) else a + d.get("long", 4)); live = [x for x in live if x[1] > a + .3]; slot = next(i for i in range(9) if i not in [x[0] for x in live]); live.append((slot, b)); pic, stand = art(c["card"], bool(cards.find(c["card"]))) if c["card"] else (None, False)
+        y = d["at"][1] * 1080 if "at" in d else (fy + 90 if side == "right" else fy + fh * .68); y += slot * 142 * (1 if side == "right" else -1); out.append({"pic": overlay.bar(c["card"] or d.get("text", ""), d.get("text", "") if c["card"] else "", colours, pic, d.get("copies", 1), side, k), "x": (1920 if side == "right" else 0) * k, "y": y * ky, "anchor": side, "from": a, "to": b, "move": "bar", "line": c["line"], "stand": c["card"] if stand else None})
+    return out, tuple(round(v * f / 2) * 2 for v, f in ((fx, k), (fy, ky), (fw, k), (fh, ky)))
+
+
 def size(s, info):
     if s["head"].get("size"): return tuple(int(x) for x in s["head"]["size"].lower().split("x"))
     return (info["w"], info["h"]) if info["video"] else (1920, 1080)
@@ -95,14 +117,20 @@ def size(s, info):
 
 def make(s, out, height=None, fps=None, test=False):
     """Renders. height: how high the picture is (small for tests)."""
-    info = probe(s["head"]["video"]); W, H = size(s, info); k = (height or H) / H; W2, H2 = round(W * k / 2) * 2, round(H * k / 2) * 2; fps = fps or min(60, info.get("fps", 30)); items = plan(s, info); src = s["head"]["video"]; stand = set()
+    info = probe(s["head"]["video"]); W, H = size(s, info); k = (height or H) / H; W2, H2 = round(W * k / 2) * 2, round(H * k / 2) * 2; fps = fps or min(60, info.get("fps", 30)); framed, (FX, FY, FW, FH) = game(s, info, W2, H2); items = plan(s, info); src = s["head"]["video"]; stand = set()
     args = ["-i", src]; g = []; bg = s["head"].get("background")
-    if info["video"]: g.append(f"[0:v:0]fps={fps:.5g},scale={W2}:{H2}:force_original_aspect_ratio=increase,crop={W2}:{H2},setsar=1,format=yuv420p[b0]")
+    if info["video"]: g.append(f"[0:v:0]fps={fps:.5g},scale={FW}:{FH}:force_original_aspect_ratio=increase,crop={FW}:{FH},setsar=1,format=yuv420p" + (f",pad={W2}:{H2}:{FX}:{FY}:color=0x14171a" if (FW, FH) != (W2, H2) else "") + "[b0]")
     elif bg and os.path.exists(bg): args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{info['long']:.3f}", "-i", bg]; g.append(f"[1:v]scale={W2}:{H2}:force_original_aspect_ratio=increase,crop={W2}:{H2},setsar=1,format=yuv420p[b0]")
     else: g.append(f"color=c=0x0f3d47:s={W2}x{H2}:r={fps:.5g}:d={info['long']:.3f},format=yuv420p[b0]")
     n = 1 + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"; keep = tempfile.TemporaryDirectory(); tmp = keep.name
+    for i, o in enumerate(framed):  # life totals and bars
+        a, long = o["from"], o["to"] - o["from"]; lbl = f"g{i}"; args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long:.3f}", "-i", o["pic"]]; f = f"[{n}:v]format=rgba"; n += 1; stand |= {o["stand"]} - {None} if o.get("stand") else set()
+        if o["move"] == "bump": z = "(1+0.22*sin(PI*min(1,t/0.45)))"; f += f",scale=w='2*trunc(iw*{z}/2)':h='2*trunc(ih*{z}/2)':eval=frame"
+        g.append(f + f",setpts=PTS+{a:.3f}/TB[f{i}]"); x = f"{o['x']:.1f}" + ("-w" if o["anchor"] == "right" else ""); y = f"{o['y']:.1f}" + (f"-(h-{100 * W2 / 1920:.1f})/2" if o["move"] == "bump" else "")
+        if o["move"] == "bar": e = f"(pow(max(0,1-(t-{a:.3f})/0.5),3)+pow(max(0,1-({o['to']:.3f}-t)/0.35),2))"; x += f"{'+' if o['anchor'] == 'right' else '-'}w*min(1,{e})"
+        g.append(f"[{last}][f{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:enable='between(t,{a:.3f},{o['to'] - .001:.3f})'[{lbl}]"); last = lbl
     for i, o in enumerate(items):
-        a, long = o["from"], o["to"] - o["from"]; X, Y, h = o["x"] * W2, o["y"] * H2, max(8, round(o["h"] * H2)); mv = o["move"]; fin = .01 if mv == "cut" else .12 if mv != "fade" else .4; fo = min(.25, long / 3); u = f"((t-{a:.3f})/0.4)"; lbl = f"b{i + 1}"; en = f"enable='between(t,{a:.3f},{o['to']:.3f})'"
+        a, long = o["from"], o["to"] - o["from"]; X, Y, h = FX + o["x"] * FW, FY + o["y"] * FH, max(8, round(o["h"] * FH)); mv = o["move"]; fin = .01 if mv == "cut" else .12 if mv != "fade" else .4; fo = min(.25, long / 3); u = f"((t-{a:.3f})/0.4)"; lbl = f"b{i + 1}"; en = f"enable='between(t,{a:.3f},{o['to']:.3f})'"
         if o["text"]:
             tf = os.path.join(tmp, f"{i}.txt"); save(tf, o["text"]); fs = round(o["h"] * H2 * .8)
             g.append(f"[{last}]drawtext=textfile='{tf}':expansion=none:fontsize={fs}:fontcolor=white:borderw={max(1, fs // 14)}:bordercolor=black:x='max(8,min(w-text_w-8,{X:.1f}-text_w/2))':y={Y:.1f}-text_h/2:alpha='min(1,max(0,min((t-{a:.3f})/0.25,({o['to']:.3f}-t)/{fo:.3f})))':{en}[{lbl}]"); last = lbl; continue
@@ -113,18 +141,20 @@ def make(s, out, height=None, fps=None, test=False):
         if mv == "pop": z = "if(lt(t,0.4),max(0.05,1+2.7*pow(t/0.4-1,3)+1.7*pow(t/0.4-1,2)),1)"; f += f",scale=w='max(2,2*trunc(iw*({z})/2))':h='max(2,2*trunc(ih*({z})/2))':eval=frame"  # grows a little past its size and settles
         f += f",fade=t=in:st=0:d={fin}:alpha=1,fade=t=out:st={max(0, long - fo):.3f}:d={fo:.3f}:alpha=1,setpts=PTS+{a:.3f}/TB[c{i}]"; g.append(f)
         ease = f"pow(max(0,1-{u}),3)"; x, y = f"{X:.1f}-w/2", f"{Y:.1f}-h/2"
-        if mv == "slide": x += f"{'+' if o['x'] >= .5 else '-'}{(1 - o['x'] if o['x'] >= .5 else o['x']) * W2 + o['w'] * W2 / 2:.1f}*{ease}"
-        if mv == "drop": y += f"-{(o['y'] + o['h'] / 2) * H2:.1f}*{ease}"
+        if mv == "slide": x += f"{'+' if o['x'] >= .5 else '-'}{(1 - o['x'] if o['x'] >= .5 else o['x']) * FW + o['w'] * FW / 2:.1f}*{ease}"
+        if mv == "drop": y += f"-{(o['y'] + o['h'] / 2) * FH:.1f}*{ease}"
         g.append(f"[{last}][c{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:{en}[{lbl}]"); last = lbl
-    if test: fs = max(12, H2 // 22); g.append(f"[{last}]drawtext=text='TEST  %{{pts\\:hms}}':fontsize={fs}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=5:x=8:y=8[end]"); last = "end"
+    if test: fs = max(12, H2 // 22); g.append(f"[{last}]drawtext=text='TEST  %{{pts\\:hms}}':fontsize={fs}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=5:x=(w-text_w)/2:y=6[end]"); last = "end"
     gf = os.path.join(tmp, "graph.txt"); save(gf, ";\n".join(g)); os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); q = ["-preset", "ultrafast", "-crf", "33", "-c:a", "aac", "-b:a", "64k"] if test else ["-preset", "slow", "-crf", "17", "-c:a", "aac", "-b:a", "256k"]
-    run([*args, "-filter_complex_script", gf, "-map", f"[{last}]", *(["-map", "0:a:0"] if info["sound"] else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", *q, "-t", f"{info['long']:.3f}", "-movflags", "+faststart", out], "Making the video"); return items, sorted(stand)
+    run([*args, "-filter_complex_script", gf, "-map", f"[{last}]", *(["-map", "0:a:0"] if info["sound"] else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", *q, "-t", f"{info['long']:.3f}", "-movflags", "+faststart", out], "Making the video"); return items + [f for f in framed if f['move'] == 'bar'], sorted(stand)
 
 
 def stills(s, video, out, most=24):
     """One picture with a small still for every cue, taken from the test video: the cheapest way to review."""
     seen = {}; info = probe(video)
     for o in plan(s, probe(s["head"]["video"])): seen[o["line"]] = max(seen.get(o["line"], 0), min(o["from"] + .75, (o["from"] + o["to"]) / 2))
+    for c in s["cues"]:
+        if c["do"].get("bar") and not c["do"].get("skip"): seen[c["line"]] = c["time"] + 1
     ts = sorted(set(round(min(t, info["long"] - .1), 2) for t in seen.values()))[:most]
     if not ts: return 0
     cols = min(4, len(ts)) if info["w"] > info["h"] else min(8, len(ts)); args, g = [], []

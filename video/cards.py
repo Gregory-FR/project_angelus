@@ -50,3 +50,17 @@ def read_deck(path):
             if not t or t.lower().rstrip(":") in ("deck", "sideboard", "commander", "maybeboard", "companion", "about") or t.lower().startswith("name "): continue
             (names if find(t) else bad).append(find(t) or t)
     return list(dict.fromkeys(names)), bad
+
+
+def front(name): return load()[find(name)]["f"][0]["n"]
+
+
+def spoken(deck):
+    """Everything that a player may say for the cards of a deck: full names, the other face, the part before the comma, nicknames."""
+    out = []
+    for n in deck:
+        c = load().get(find(n) or "")
+        if not c: continue
+        for f in c["f"]: out.append(f["n"]); out += [f["n"].split(",")[0]] if "," in f["n"] else []
+        out += [a for a, b in nicknames().items() if b == c["n"]]
+    return list(dict.fromkeys(out))

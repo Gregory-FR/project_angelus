@@ -11,6 +11,9 @@ HELP = """# Edit the third column, then make a test video. A line starting with 
 #   row                            next to its neighbours that also say row
 #   art                            only the picture         tilt          a little crooked
 #   text "Best card here"          words under the card (or alone, if the card column is empty)
+#   bar text "Ben loses 2"         a grey bar from the side with the card's picture; names of players get their colour. bar x2: it happened twice
+# For a game, set 'frame:' (full, wide, margin) and 'players: Ana gold, Ben red, ...' above. Then a line with 'life' as the card changes life totals:
+#   0:12 | life | Ben -2, Ana +2   or the new total: Ben 18
 # A ? before a card means I'm not sure I heard it right. Fix the name, or take the ? away.
 # You can add lines yourself, move times, and use pictures of your own from stock/own by their file name.
 """
@@ -44,7 +47,7 @@ def directions(text):
     take(r"until\s+next", lambda m: d.update(until="next")); take(r"until\s+([\d:.]+)", lambda m: d.update(until=seconds(m[1]))); take(r"early(?:\s+([\d.]+)\s*s?)?", lambda m: d.update(shift=-float(m[1] or .5))); take(r"late(?:\s+([\d.]+)\s*s?)?", lambda m: d.update(shift=float(m[1] or .5))); take(r"x\s*(\d+)", lambda m: d.update(copies=min(60, int(m[1]))))
     where = []
     for w in s.split():
-        if w in ("skip", "show", "row", "art", "tilt"): d[w] = True
+        if w in ("skip", "show", "row", "art", "tilt", "bar"): d[w] = True
         elif w in MOVES: d["move"] = w
         elif w in SIZES: d["size"] = SIZES[w]
         elif w in PLACES: where.append("middle" if w.startswith("cent") else w)
@@ -53,6 +56,25 @@ def directions(text):
     if where: d["at"] = (.2 if "left" in where else .8 if "right" in where else .5, .27 if "top" in where else .73 if "bottom" in where else .5)
     if d.get("skip") and d.get("show"): raise Mistake("It says both skip and show.")
     return d
+
+
+def players(head):
+    """The players in order round the screen: top left, top right, bottom left, bottom right. [(name, colour, starting life)]"""
+    import overlay; out = []; free = list(overlay.COLOURS)
+    for i, p in enumerate(x.strip() for x in head.get("players", "").split(",") if x.strip()):
+        w = p.split(); life = int(w.pop()) if len(w) > 1 and w[-1].isdigit() else int(head.get("life", 40)); col = w.pop().lower() if len(w) > 1 and (w[-1].lower() in overlay.COLOURS or re.fullmatch("#[0-9a-fA-F]{6}", w[-1])) else free[i % len(free)]; out.append((" ".join(w), overlay.COLOURS.get(col, col), life))
+    if len(out) > 4: raise Mistake("The frame has room for four players.")
+    return out
+
+
+def changes(text, who):
+    """'Ben -2, Ana 41' -> [(Ben, change, -2), (Ana, total, 41)]"""
+    names = {n.lower(): n for n, c, l in who}; out = []
+    for part in text.replace("−", "-").split(","):
+        m = re.fullmatch(r"\s*(.+?)\s+([+-]?)\s*(\d+)\s*", part)
+        if not m or m[1].lower() not in names: raise Mistake(f'I don\'t understand "{part.strip()}". Write it like: Ben -2, Ana +2. The players are: {", ".join(names.values()) or "missing; add a players: line"}.')
+        out.append((names[m[1].lower()], "change" if m[2] else "total", int(m[2] + m[3])))
+    return out
 
 
 def own_art(name):
@@ -72,10 +94,12 @@ def read(path, strict=True):
         if not t or t.startswith("#"): continue
         try:
             if "|" not in t:
-                m = re.fullmatch(r"(video|deck|approved|usual|size|background|heard by)\s*:\s*(.*)", t, re.I)
+                m = re.fullmatch(r"(video|deck|approved|usual|size|background|heard by|frame|players|life)\s*:\s*(.*)", t, re.I)
                 if not m: raise Mistake("I can't read this line. It needs: time | card | direction")
                 head[m[1].lower()] = re.sub(r"\s+#.*$", "", m[2]).strip(); continue
-            p = [x.strip() for x in t.split("|")]; p += [""] * (4 - len(p)); name = p[1]; unsure = name.startswith("?"); name = name.lstrip("? ").strip(); d = directions(p[2] or "show")
+            p = [x.strip() for x in t.split("|")]; p += [""] * (4 - len(p)); name = p[1]
+            if name.lower() == "life" and "life" not in head.get("own cards", ""): cues.append({"line": n, "time": seconds(p[0]), "card": "life", "unsure": False, "do": {"life": changes(p[2], players(head))}, "words": p[2], "heard": p[3]}); continue
+            unsure = name.startswith("?"); name = name.lstrip("? ").strip(); d = directions(p[2] or "show")
             if not d.get("skip"):
                 if not name and "text" not in d: raise Mistake("There is no card and no text on this line.")
                 if name and not cards.find(name) and not own_art(name) and not re.search(r"tokens?$", name, re.I): raise Mistake(f'There is no card called "{name}", and no picture with that name in stock/own.')
@@ -84,6 +108,8 @@ def read(path, strict=True):
     try: usual = directions(head["usual"])
     except Mistake as e: bad.append(f"In 'usual': {e}"); usual = {}
     if head.get("size") and not re.fullmatch(r"\d+\s*x\s*\d+", head["size"]): bad.append("'size' should look like 1920x1080.")
+    if head.get("frame", "none").lower() not in ("none", "full", "wide", "margin"): bad.append("'frame' can be full, wide, margin or none.")
+    if head.get("life") and not head["life"].isdigit(): bad.append("'life' above should be a number.")
     if strict and bad: raise Mistake("\n".join(bad))
     for k in ("video", "deck", "background"):
         if head.get(k): head[k] = os.path.normpath(os.path.join(folder, head[k]))

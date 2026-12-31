@@ -77,13 +77,13 @@ def begin(N, i, stream, starts, end):
     return best[1]
 
 
-FEATURES = "one like weight like*weight exact ordinary rarest_word english_fit follows_cue capital short nick begins_well ends_well length_ratio words_heard said_words".split()
+FEATURES = "one like weight like*weight exact ordinary rarest_word english_fit follows_cue capital short nick begins_well ends_well length_ratio words_heard said_words taught".split()
 
 
 def candidates(heard, deck=()):
     """Everything in the heard words that sounds like a card, with the numbers that tell real mentions from chance."""
     N = names(tuple(deck)); E = english(); stream, when, owner, starts, ends = [], [], [], set(), set()
-    for wi, (w, a, b) in enumerate(heard):
+    for wi, (w, a, b, *_) in enumerate(heard):
         ph = [p for x in sounds.words(w) for p in sounds.word(x)]; starts.add(len(stream))
         for k, p in enumerate(ph): stream.append(sounds.INDEX[p]); when.append((a + (b - a) * k / len(ph), a + (b - a) * (k + 1) / len(ph))); owner.append(wi)
         ends.add(len(stream))
@@ -97,7 +97,7 @@ def candidates(heard, deck=()):
         if s >= t: continue
         a, b, w = owner[s], owner[t - 1], float(N.weight[i]); said = [x for y in low[a:b + 1] for x in sounds.words(y)]; exact = " ".join(said) == N.said[i]; kinds = {k for c, k in N.cards[i]}; before = tuple(low[max(0, a - 2):a])
         f = [1, sim, min(w, 14) / 10, sim * min(w, 14) / 10, exact, ordinary(N.said[i]), -min(alone[a:b + 1]) / 5, -sum(fit[a:b + 2]) / len(fit[a:b + 2]) / 3, before[-2:] in STRONG or before[-1:] in STRONG,
-             heard[a][0][:1].isupper() and a > 0 and heard[a - 1][0][-1:] not in ".?!", kinds == {"short"}, "nick" in kinds and "full" not in kinds, s in starts, t in ends, min(2, (t - s) / len(N.ph[i])), min(5, b - a + 1) / 3, min(5, len(N.said[i].split())) / 3]
+             heard[a][0][:1].isupper() and a > 0 and heard[a - 1][0][-1:] not in ".?!", kinds == {"short"}, "nick" in kinds and "full" not in kinds, s in starts, t in ends, min(2, (t - s) / len(N.ph[i])), min(5, b - a + 1) / 3, min(5, len(N.said[i].split())) / 3, exact and len({x[3] for x in heard[a:b + 1] if len(x) > 3}) == 1 and " ".join(sounds.words(heard[a][3])) == N.said[i]]
         out.append({"i": i, "s": s, "t": t, "sim": sim, "a": a, "b": b, "start": when[s][0], "end": when[t - 1][1], "f": f, "exact": exact, "indeck": bool(N.indeck[i])})
     return N, out
 
@@ -108,15 +108,16 @@ def spread(c):
 
 
 @functools.lru_cache(None)
-def learned():
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "learned.json")) as f: return np.array(json.load(f)["weights"])
+def learned(ear):
+    """What tells a real mention from chance, for each listener apart: they make different mistakes."""
+    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"learned-{ear}.json")) as f: return np.array(json.load(f)["weights"])
 
 
-def find(heard, deck=(), least=.12):
+def find(heard, deck=(), least=.12, ear="sphinx"):
     """heard: [(word, start, end)]. Gives cues in order: {card, start, end, sure, said, heard, others}. 'sure' is the chance that it's right."""
     N, cs = candidates(heard, deck)
     if not cs: return []
-    odds = np.array([spread(c) for c in cs]) @ learned(); T = max(c["t"] for c in cs); by = {}
+    odds = np.array([spread(c) for c in cs]) @ learned(ear); T = max(c["t"] for c in cs); by = {}
     for c, o in zip(cs, odds): c["odds"] = float(np.clip(o, -20, 12)); by.setdefault(c["t"], []).append(c)
     score, take = [0.0] * (T + 1), [None] * (T + 1); floor = math.log(least / (1 - least))
     for t in range(1, T + 1):  # the best set of names that don't overlap

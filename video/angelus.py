@@ -26,9 +26,9 @@ def tokens(heard):
     return out
 
 
-def cues(heard, deck):
+def cues(heard, deck, ear="sphinx"):
     import finder; tk = tokens(heard); out = []
-    for c in finder.find(heard, deck):
+    for c in finder.find(heard, deck, ear=ear):
         if any(c["words"][0] <= t["words"][1] and c["words"][1] >= t["words"][0] for t in tk): continue
         c["unsure"] = c["sure"] < .8; c["do"] = "show" if c["sure"] >= .5 else "skip"; out.append(c)
     return sorted(out + tk, key=lambda c: c["start"])
@@ -44,7 +44,7 @@ def main(a):
         if deckf:
             deck, bad = cards.read_deck(deckf)
             if bad: print("Not found in the deck list: " + ", ".join(bad))
-        t = time.time(); heard, who = listen.listen(path, opt("--with", "best"), deck); found = cues(heard, deck); keep = slurp(to) if os.path.exists(to) else None; script.write(to, path, found, deckf, who, keep)
+        t = time.time(); heard, who = listen.listen(path, opt("--with", "best"), deck); found = cues(heard, deck, "whisper" if who == "Whisper" else "sphinx"); keep = slurp(to) if os.path.exists(to) else None; script.write(to, path, found, deckf, who, keep)
         with open(os.path.splitext(to)[0] + ".heard.txt", "w", encoding="utf-8") as f:  # everything that was said, to look things up in
             k = 0
             while k < len(heard): j = next((i for i in range(k + 6, min(k + 14, len(heard))) if heard[i][1] - heard[i - 1][2] > .25), min(k + 14, len(heard))); f.write(f"{script.clock(heard[k][1]):>8}  {' '.join(h[0] for h in heard[k:j])}\n"); k = j
@@ -59,6 +59,9 @@ def main(a):
     if cmd == "check":
         for o in items:
             if o["card"] or o["text"]: print(f"{script.clock(o['from'])} to {script.clock(o['to'])}  {o['card'] or repr(o['text'])}: {o['move']}, {o['x']:.0%} across, {o['y']:.0%} down, {o['h']:.0%} high")
+        for c in s["cues"]:
+            if c["do"].get("life"): print(f"{script.clock(c['time'])}  life: {c['words']}")
+            if c["do"].get("bar") and not c["do"].get("skip"): print(f"{script.clock(c['time'])}  bar: {c['card']} {c['do'].get('text', '')}")
         q = [c for c in s["cues"] if c["unsure"] and not c["do"].get("skip")]; print(f"\nThe script is fine. {sum(1 for c in s['cues'] if not c['do'].get('skip'))} on the screen, {sum(1 for c in s['cues'] if c['do'].get('skip'))} skipped." + (f" Still with a question mark: {', '.join(c['card'] for c in q)}." if q else "")); return 0
     t = time.time(); mark = script.fingerprint(s)
     if cmd == "test":
