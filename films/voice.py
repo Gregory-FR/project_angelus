@@ -3,7 +3,8 @@ The voice is Pico, a free voice by SVOX that comes with Linux (package libttspic
 import json, os, random, re, subprocess, sys, tempfile, wave
 RATE = 48000
 # how it should be said, where the voice gets it wrong
-SAY = {"Thune": "Thoon", "Krenko": "Krenkoh", "Zulaport": "Zoolaport", "Gravecrawler": "grave crawler", "Loxodon": "Loxo-don", "untaps": "un taps", "Bloodghast": "blood gast"}
+SAY = {"Thune": "Thoon", "Krenko": "Krenkoh", "Zulaport": "Zoolaport", "Gravecrawler": "grave crawler", "Loxodon": "Loxo-don", "untaps": "un taps", "Bloodghast": "blood gast",
+       "Rakdos": "Rack-doss", "Emrakul": "Emra-kool", "Teferi's": "Tefferies", "Phage": "Fayj", "Hellrider": "hell rider", "Hellkite": "hell kite", "Flickerwisp": "flicker wisp", "Dockside": "dock side", "Extortionist": "ex tortionist", "Pegasus": "Peggasus", "untap": "un tap", "Mogg": "Mog"}
 VOICES = {"me": ("en-US", 1.0, .97), "low": ("en-GB", .88, .95), "Ben": ("en-US", .84, .97)}
 
 
