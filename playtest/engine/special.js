@@ -150,6 +150,7 @@ export const specialMethods = {
         return yield* this.steps(st.steps, ctx);
       }
     }
+    if (this[st.fn]) return yield* this[st.fn](st, ctx);
     throw new Error('No code for ' + st.fn);
   },
 };

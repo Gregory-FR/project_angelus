@@ -14,6 +14,33 @@ export const KEYWORDS = ['flying', 'reach', 'trample', 'first strike', 'double s
 const KW = KEYWORDS.slice().sort((a, b) => b.length - a.length).join('|');
 export const KW_LIST = `(?:${KW}|protection from [a-z]+(?: and from [a-z]+)*|ward \\{\\d+\\}|toxic \\d+|hexproof from [a-z]+)`;
 
+/** Every subtype there is, so that an ordinary word with a capital is never taken for one. */
+const SUBTYPES = new Set(`Adventure Advisor Aenar Aetherborn Alien Ally Andorian Android Angel Antelope Ape Arcane Archer Archon Armadillo Army Artificer Assassin Assembly-Worker
+Astartes Atog Attraction Aura Aurochs Avatar Azra Background Badger Bajoran Balloon Barbarian Bard Basilisk Bat Bear Beast Beaver Beeble Beholder Berserker
+Betazoid Bird Bison Blood Boar Bobblehead Bolian Book Borg Brikar Bringer Brushwagg C'tan Caitian Camarid Camel Capybara Cardassian Caribou Carrier Cartouche
+Case Cat Cave Centaur Child Chimera Citizen Class Cleric Clown Clue Cockatrice Communicator Construct Coward Coyote Crab Crocodile Curse Custodes Cyberman
+Cyclops Dalek Dauthi Demigod Demon Denobulan Desert Deserter Detective Devil Dinosaur Djinn Doctor Dog Dragon Drake Dreadnought Drix Drone Druid Dryad
+Dwarf Echidna Edosian Efreet Egg El-Aurian Elder Eldrazi Elemental Elephant Elf Elk Employee Equipment Eternal Excalbian Eye Faerie Ferengi Ferret Fish
+Flagbearer Food Forest Fortification Fox Fractal Frog Fungus Gamer Gamma Gargoyle Gate Germ Giant Giraffe Gith Glimmer Gnoll Gnome Goat Goblin God Gold
+Golem Gorgon Gorn Graveborn Gremlin Griffin Guest Hag Halfling Hamster Harpy Hedgehog Hellion Hero Hippo Hippogriff Hirogen Homarid Homunculus Horror Horse
+Human Hydra Hyena Illusion Illyrian Imp Incarnation Incubator Infinity Inhuman Inkling Inquisitor Insect Island Jackal Jellyfish Jem'Hadar Juggernaut Junk
+Kangaroo Kavu Kelpien Kirin Kithkin Klingon Knight Kobold Kor Kraken Kree Kwejian Lair Lamia Lammasu Lander Lanthanite Leech Lemur Lesson Leviathan Lhurgoyf
+Licid Lizard Lobster Locus Manticore Map Masticore Medusan Melkotian Mercenary Merfolk Metathran Mine Minion Minotaur Mite Mole Monger Mongoose Monk Monkey
+Moogle Moonfolk Mount Mountain Mouse Mutagen Mutant Myr Mystic Na'kuhl Nautilus Necron Nephilim Nightmare Nightstalker Ninja Noble Noggle Nomad Nymph Ocampa
+Octopus Officer Ogre Omen Ooze Orb Orc Orgg Orion Otter Ouphe Ox Oyster Pangolin Peasant Pegasus Pentavite Performer Pest Phelddagrif Phoenix Phyrexian
+Pilot Pincher Pirate Plains Plan Planet Plant Platypus Porcupine Possum Power-Plant Powerstone Praetor Primarch Prism Processor Qu Rabbit Raccoon Ranger
+Rat Rebel Reflection Rhino Rigger Robot Rogue Role Romulan Room Rune Sable Saga Salamander Samurai Sand Saproling Satyr Scarecrow Scientist Scion Scorpion
+Scout Sculpture Seal Serpent Servo Shade Shaman Shapeshifter Shark Sheep Shi'ar Shrine Siege Siren Skeleton Skrull Skunk Slith Sliver Sloth Slug Snail
+Snake Soldier Soltari Sorcerer Spacecraft Spawn Specter Spellshaper Sphere Sphinx Spider Spike Spirit Splinter Sponge Spy Squid Squirrel Starfish Stone
+Surrakar Survivor Swamp Symbiote Synth Talaxian Talosian Tamarian Tellarite Tentacle Tetravite Thalakos Tholian Thopter Thrull Tiefling Time-Lord Token
+Tosk Tower Town Toy Trap Treasure Treefolk Tribble Trill Trilobite Triskelavite Troll Turtle Tyranid Unicorn Urza's Utrom Vampire Varmint Vau-N'Akat Vedalken
+Vehicle Villain Volver Vorta Vulcan Wall Walrus Warlock Warrior Weasel Weird Werewolf Whale Wizard Wolf Wolverine Wombat Worm Wraith Wurm Xindi Yeti Zombie
+Zubera
+Ajani Aminatou Angrath Arlinn Arzakon Ashiok Bahamut Basri Blinkmoth Bolas Calix Chandra Comet Dack Dakkon Daretti Davriel Dellian Dihada Domri Dovin Dyfed
+Ellywick Elminster Elspeth Equipment Estrid Feroz Freyalise Garruk Gideon Greensleeves Grist Guff Huatli Jace Jared Jaya Jeska Kaito Karn Kasmina Kaya
+Kiora Koth Liliana Lolth Lukka Minsc Mordenkainen Nahiri Narset Niko Nissa Nixilis Oko Quintorius Ral Rowan Saheeli Samut Sarkhan Serra Sifa Sivitri Sorin
+Szat Tamiyo Tasha Teferi Teyo Tezzeret Thomil Tibalt Tyvar Ugin Urza Venser Vivien Vraska Vronos Windgrace Worzel Wrenn Xenagos Yanggu Yanling Zariel`.split(/\s+/));
+
 const cmp = s => /greater|more/.test(s) ? '>=' : /less|fewer/.test(s) ? '<=' : '=';
 
 /** Phrase -> filter, or null. A filter: {alts:[{types,subs}], ...conditions that all must hold} */
@@ -40,6 +67,15 @@ export function parseFilter(phrase) {
       take(/ with (?:a counter|one or more counters|counters) on (?:it|them)$/i, () => { f.counter = '*'; }),
       take(/ that(?:'s| is| are)? (tapped|untapped|attacking|blocking|enchanted|equipped)$/i, x => { f[x[1].toLowerCase()] = true; }),
       take(/ named ([A-Z][^,]*)$/, x => { f.name = x[1]; }),
+      take(/ with (?!no |a counter)(?:a )?(\+1\/\+1|-1\/-1|[a-z]+) counters? on (?:it|them)$/i, x => { f.counter = x[1].toLowerCase(); }),
+      take(/ with counters on them$/i, () => { f.counter = '*'; }),
+      take(/ with no counters on (?:it|them)$/i, () => { f.noCounters = true; }),
+      take(/ without a (\+1\/\+1|-1\/-1|[a-z]+) counter on (?:it|them)$/i, x => { f.lacksCounter = x[1].toLowerCase(); }),
+      take(/ with (power|toughness|mana value) (?:less than or equal to|equal to or less than) (?:~|this creature)'s (power|toughness)$/i, x => { f.vsSelf = [{ power: 'power', toughness: 'toughness', 'mana value': 'mv' }[x[1].toLowerCase()], '<=', x[2].toLowerCase()]; }),
+      take(/ with (power|toughness|mana value) X or less$/i, x => { f.xStat = [{ power: 'power', toughness: 'toughness', 'mana value': 'mv' }[x[1].toLowerCase()], '<=']; }),
+      take(/ with (power|toughness|mana value) X$/i, x => { f.xStat = [{ power: 'power', toughness: 'toughness', 'mana value': 'mv' }[x[1].toLowerCase()], '=']; }),
+      take(/ with power or toughness (\d+) or less$/i, x => { f.powOrTou = +x[1]; }),
+      take(/ that (?:is|are|'s)n't (enchanted|equipped|tapped|attacking|blocking|legendary)$|(?<= permanents?| creatures?) that aren't (legendary)$/i, x => { const w = (x[1] || x[2]).toLowerCase(); if (w === 'legendary') (f.notSupers ||= []).push('Legendary'); else (f.isnt ||= []).push(w); }),
       take(/ of the chosen type$/i, () => { f.chosenType = true; }),
       take(/ of the chosen color$/i, () => { f.chosenColor = true; }),
       take(/ that shares? a (?:creature type) with (?:it|~)$/i, () => { f.shares = true; }),
@@ -60,9 +96,11 @@ export function parseFilter(phrase) {
       take(/^(colorless|multicolored|monocolored|historic|modified) /i, x => { f[x[1].toLowerCase()] = true; }),
       take(/^non-?(artifact|battle|creature|enchantment|instant|land|planeswalker|sorcery),? /i, x => { (f.notTypes ||= []).push(x[1].toLowerCase()); }),
       take(/^non-([A-Z][a-z']+),? /, x => { (f.notSubs ||= []).push(x[1]); }),
+      take(/^commander(?= )/i, () => { f.commander = true; }),
       take(/^outlaw(?= )/i, () => { f.anySub = ['Assassin', 'Mercenary', 'Pirate', 'Rogue', 'Warlock']; }),
     ].some(Boolean);
   }
+  if (/^commanders?$/i.test(s)) { f.commander = true; s = 'permanent'; }
   if (/^tokens?$/i.test(s)) { f.token = true; s = 'permanent'; }
   if (/ tokens?$/i.test(s)) { f.token = true; s = s.replace(/ tokens?$/i, ''); }
   if (/ spells?$/i.test(s) || /^spells?$/i.test(s)) { f.spell = true; s = s.replace(/ ?spells?$/i, ''); if (!s) return done(f, [{ types: [], subs: [] }]); }
@@ -83,7 +121,7 @@ export function parseFilter(phrase) {
       const l = singular(w).toLowerCase();
       if (TYPES.includes(l)) alt.types.push(l);
       else if (l === 'permanent') continue;
-      else if (/^[A-Z][A-Za-z'’-]+$/.test(w)) alt.subs.push(singular(w));
+      else if (/^[A-Z][A-Za-z'’-]+$/.test(w) && SUBTYPES.has(singular(w))) alt.subs.push(singular(w));
       else { ok = false; break; }
     }
     if (!ok || !(alt.types.length || alt.subs.length)) return null;
@@ -115,6 +153,12 @@ export function matches(f, ch, ctx = {}) {
   if (f.tou && !compare(ch.toughness ?? 0, f.tou)) return false;
   if (f.mv && !compare(ch.mv ?? 0, f.mv)) return false;
   if (f.powVsSelf && !compare(ch.power ?? 0, [f.powVsSelf, ctx.selfPower ?? 0])) return false;
+  if (f.commander && !ch.commander) return false;
+  if (f.noCounters && Object.values(ch.counters || {}).some(n => n > 0) || f.lacksCounter && ch.counters?.[f.lacksCounter] > 0) return false;
+  if (f.isnt && f.isnt.some(k => ch[k])) return false;
+  if (f.powOrTou !== undefined && !(ch.power <= f.powOrTou || ch.toughness <= f.powOrTou)) return false;
+  if (f.xStat && !compare(ch[f.xStat[0]] ?? 0, [f.xStat[1], ctx.x ?? 0])) return false;
+  if (f.vsSelf && !compare(ch[f.vsSelf[0]] ?? 0, [f.vsSelf[1], (f.vsSelf[2] === 'power' ? ctx.selfPower : ctx.selfToughness) ?? 0])) return false;
   if (f.counter && !(f.counter === '*' ? Object.values(ch.counters || {}).some(n => n > 0) : ch.counters?.[f.counter] > 0)) return false;
   if (f.tapped && !ch.tapped || f.untapped && ch.tapped) return false;
   if (f.attacking && !ch.attacking || f.blocking && !ch.blocking) return false;
