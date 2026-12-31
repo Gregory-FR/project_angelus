@@ -21,6 +21,7 @@ def index():
 
 
 def picture(r):
+    if r[0] == "extra": return cv2.resize(cv2.imread(r[5]), (W, H), interpolation=cv2.INTER_AREA)
     f = STOCK / "normal" / (r[0] + ".jpg")
     if not f.exists():
         f.parent.mkdir(parents=True, exist_ok=True)
@@ -31,8 +32,9 @@ def picture(r):
 
 class Library:
     """The card pictures to look for. Every artwork of every card in the deck."""
-    def __init__(s, names, most=40):
-        want = {n.split(" // ")[0].lower() for n in names}; s.rows = []; count = {}
+    def __init__(s, names, most=40, extra=()):
+        """extra: {name: picture file} for things without a card, such as tokens"""
+        want = {n.split(" // ")[0].lower() for n in names} - {n.lower() for n in extra}; s.rows = [["extra", n, n, "", "", str(f), 0] for n, f in dict(extra).items()]; count = {}
         for r in index():
             k = r[1].split(" // ")[0].lower()
             if k in want and count.get(k, 0) < most: count[k] = count.get(k, 0) + 1; s.rows.append(r)
@@ -126,13 +128,13 @@ def compare(ref, seen, mask):
             p, q = a[y:y + s, x:x + s], b[y:y + s, x:x + s]
             if mask[y:y + s, x:x + s].min() == 0: tot.append(-1); continue
             p, q = p - p.mean(), q - q.mean(); u, v = p.std(), q.std()
-            tot.append(float((p * q).mean() / (u * v)) if u > 5 and v > 2 else 0)
+            tot.append(-1 if u <= 5 else float((p * q).mean() / (u * v)) if v > 2 else 0)  # -1: nothing to see on this piece
     return np.array(tot)
 
 
-def second(lib, im, M, found):
+def second(lib, im, M, found, most=5200, only=None):
     """Looks again from above. Every guess: {card, row, points, way (card to photo), top (card to view), pieces, k}"""
-    top, A, mask, k = above(im, M, near=found); g = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); g = cv2.createCLAHE(2.5, (12, 12)).apply(g); kp, d = cv2.SIFT_create(0, contrastThreshold=.012, edgeThreshold=15).detectAndCompute(g, cv2.erode(mask, np.ones((9, 9)))); P = np.float32([x.pt for x in kp]); an, sz = np.float32([x.angle for x in kp]), np.float32([x.size for x in kp]); m = lib.match(root(d), ratio=.92); hyp = []
+    top, A, mask, k = above(im, M, most, near=found); mask = mask if only is None else cv2.bitwise_and(mask, cv2.warpPerspective(only, A, mask.shape[::-1])); g = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); g = cv2.createCLAHE(2.5, (12, 12)).apply(g); kp, d = cv2.SIFT_create(0, contrastThreshold=.012, edgeThreshold=15).detectAndCompute(g, cv2.erode(mask, np.ones((9, 9)))); P = np.float32([x.pt for x in kp]); an, sz = np.float32([x.angle for x in kp]), np.float32([x.size for x in kp]); m = lib.match(root(d), ratio=.92); hyp = []
     a, b = m[:, 0], m[:, 1]; r = sz[a] / (lib.Z[b] * k); ok = (r > .6) & (r < 1.7); a, b = a[ok], b[ok]; turn = np.radians(an[a] - lib.A[b]); own = lib.O[b]
     cs, sn = np.cos(turn), np.sin(turn); mid = lib.P[b] - [W / 2, H / 2]; ctr = P[a] - k * np.stack([cs * mid[:, 0] - sn * mid[:, 1], sn * mid[:, 0] + cs * mid[:, 1]], 1)  # where each pair says that the middle of the card is
     for i in np.unique(own):
@@ -144,21 +146,24 @@ def second(lib, im, M, found):
             n = len(np.unique(np.round(P[a[t[inl.ravel() > 0]]] / 3), axis=0))
             if n < 3: continue
             seen = cv2.warpAffine(g, S, (W, H), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_AREA); mk = cv2.warpAffine(mask, S, (W, H), flags=cv2.WARP_INVERSE_MAP); S = np.vstack([S, [0, 0, 1]]); hyp.append({"card": lib.names[i], "row": i, "points": n, "top": S, "way": np.linalg.inv(A) @ S, "pieces": compare(lib.grey[i], seen, mk)})
-    return hyp, top, k
+    return hyp, top, k, A
 
 
-def settle(hyp, shape, least=9):
+def settle(hyp, shape, least=9, owned=None, share=0):
     """Goes from the clearest to the least clear. What a card explains, another can't claim: frames of different cards look alike."""
-    owned = np.zeros(shape[:2], "u1"); out = []; left = [dict(h, pieces=h["pieces"].copy()) for h in hyp]; at = [(x + 23, y + 23) for y in range(12, H - 46, 46) for x in range(12, W - 46, 46)]
+    owned = np.zeros(shape[:2], "u1") if owned is None else owned; out = []; left = [dict(h, pieces=h["pieces"].copy()) for h in hyp]; at = [(x + 23, y + 23) for y in range(12, H - 46, 46) for x in range(12, W - 46, 46)]
     for h in left: h["spots"] = cv2.perspectiveTransform(np.float32(at)[None], h["top"])[0]
     def score(h):
-        free = [p for p, (x, y) in zip(h["pieces"], h["spots"]) if 0 <= int(y) < shape[0] and 0 <= int(x) < shape[1] and not owned[int(y), int(x)]]; return sum(1 for p in free if p > .6) + .7 * sum(1 for p in free if p > .8) + min(h["points"], 40) * (len(free) / max(1, len(h["pieces"]))) * 1.0
+        free = [p for p, (x, y) in zip(h["pieces"], h["spots"]) if 0 <= int(y) < shape[0] and 0 <= int(x) < shape[1] and not owned[int(y), int(x)]]
+        if share and h["points"] < 15 and sum(p > .6 for p in free) < share * sum(p > -1 for p in free): return 0  # most of what should be visible isn't there
+        return sum(1 for p in free if p > .6) + .7 * sum(1 for p in free if p > .8) + min(h["points"], 40) * (len(free) / max(1, len(h["pieces"]))) * 1.0
     while left:
         for h in left: h["score"] = score(h)
         left.sort(key=lambda h: -h["score"]); h = left.pop(0)
         if h["score"] < least: break
         out.append(h); mid = h["spots"].mean(0)
         k = np.hypot(h["top"][0, 0], h["top"][1, 0]); left = [x for x in left if np.linalg.norm(x["spots"].mean(0) - mid) > 32 * k]
+        if h.get("pile"): cv2.fillConvexPoly(owned, cv2.perspectiveTransform(CORNERS[None], h["top"])[0].astype("i4"), 1); continue
         for p, sp in zip(h["pieces"], h["spots"]):
             if p > .5: q = cv2.boxPoints(((float(sp[0]), float(sp[1])), (48 * k, 48 * k), float(np.degrees(np.arctan2(h["top"][1, 0], h["top"][0, 0]))))); cv2.fillPoly(owned, [q.astype(int)], 1)
     return out
@@ -177,12 +182,75 @@ def look(lib, im, least=9, talk=False):
     for w, use, M in table(best, 2):
         near = [best[i] for i in use]
         for again in (0, 1):
-            hyp, top, k = second(lib, im, M, near); out = settle(hyp, top.shape, least); res.append((sum(h["score"] for h in out), out, top)); sure = [(h["card"], h["row"], h["points"], h["way"]) for h in out if h["points"] >= 12]
+            hyp, top, k, _ = second(lib, im, M, near); out = settle(hyp, top.shape, least); res.append((sum(h["score"] for h in out), out, top)); sure = [(h["card"], h["row"], h["points"], h["way"]) for h in out if h["points"] >= 12]
             if again or len(sure) < 2: break
             t = table(sorted(sure, key=lambda f: -f[2]), 1)
             if not t: break
             M = t[0][2]; near = sure  # with more cards the table is known better
     s, out, top = max(res, key=lambda r: r[0]); return out, top, len(best)
+
+
+BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
+STRIPS = {"left": (6, 10, 84, 490), "right": (276, 10, 84, 490), "top": (10, 6, 346, 76), "bottom": (10, 428, 346, 76)}  # x, y, wide, high
+
+
+def siblings(lib, g, mask, cards, owned):
+    """Piles of the same card, as people lay out lands and tokens: looks beside every found card for a copy that peeks out by an edge, turned a little more or less."""
+    new = []; cards = [h for h in cards if h["card"] in BASICS or "Token" in h["card"]]; m = 260; half = np.diag([.5, .5, 1.0])
+    for h in cards:
+        ref = lib.grey[h["row"]]; rs = cv2.resize(ref, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA); rs = cv2.GaussianBlur(rs, (0, 0), 1); peaks = []
+        for turn in (0, -3, 3, 90, 87, 93, -90, -87, -93):
+            c, n = np.cos(np.radians(turn)), np.sin(np.radians(turn)); R = np.array([[c, -n, W / 2 - c * W / 2 + n * H / 2], [n, c, H / 2 - n * W / 2 - c * H / 2], [0, 0, 1]]); S = h["top"] @ R; T = S @ np.array([[1, 0, -m], [0, 1, -m], [0, 0, 1.0]])
+            view = cv2.warpAffine(g, (T @ np.diag([2, 2, 1.0]))[:2], (W // 2 + m, H // 2 + m), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_AREA); view = cv2.GaussianBlur(view, (0, 0), .8)
+            for x, y, w, hh in STRIPS.values():
+                x, y, w, hh = x // 2, y // 2, w // 2, hh // 2; r = cv2.matchTemplate(view, rs[y:y + hh, x:x + w], cv2.TM_CCOEFF_NORMED)
+                for _ in range(5):
+                    _, v, _, (px, py) = cv2.minMaxLoc(r)
+                    if v < .45: break
+                    r[max(0, py - 7):py + 8, max(0, px - 7):px + 8] = -1; dx, dy = (px - x) * 2 - m, (py - y) * 2 - m
+                    if np.hypot(dx, dy) > 32: peaks.append((v, dx, dy, S))
+        for v, dx, dy, S in sorted(peaks, key=lambda p: -p[0])[:24]:
+            a = S @ np.array([[1, 0, dx], [0, 1, dy], [0, 0, 1.0]]); best = None
+            for sx, sy in ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3)):  # to the dot
+                b = a @ np.array([[1, 0, sx], [0, 1, sy], [0, 0, 1.0]]); seen = cv2.warpAffine(g, b[:2], (W, H), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_AREA); mm = cv2.warpAffine(mask, b[:2], (W, H), flags=cv2.WARP_INVERSE_MAP); c = compare(ref, seen, mm)
+                if best is None or (c > .6).sum() > best[0]: best = ((c > .6).sum(), b, c)
+            new.append({"card": h["card"], "row": h["row"], "points": 0, "top": best[1], "pieces": best[2], "pile": True})
+    return new
+
+
+class Eye:
+    """For a film with a camera that stands still: works out where the table is once, and after that only looks where something changed."""
+    def __init__(s, lib, least=6): s.lib, s.least, s.M, s.cards, s.last = lib, least, None, [], None
+    def look(s, im):
+        soft = cv2.GaussianBlur(im, (0, 0), 1.5).astype("i2"); wide = max(im.shape)
+        if s.M is None:
+            g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY); best = []
+            for k in (1, 2):
+                f = first(s.lib, cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1 else g, cv2.SIFT_create(0, contrastThreshold=.015)); f = [(a, b, c, np.diag([1 / k, 1 / k, 1]) @ d) for a, b, c, d in f]; best = max(best, f, key=len)
+                if len(best) > 4: break
+            t = table(best, 1)
+            if not t: return []
+            s.M = t[0][2]; only = None; s.cards = []
+        else:
+            d = (np.abs(soft - s.last).max(2) > 22).astype("u1"); d = cv2.morphologyEx(d, cv2.MORPH_OPEN, np.ones((3, 3))); n = max(3, wide // 240); d = cv2.dilate(d, np.ones((n, n))); keep = []; only = d * 255
+            for h in s.cards:
+                q = cv2.perspectiveTransform(CORNERS[None], h["way"])[0].astype("i4"); m = np.zeros(d.shape, "u1"); cv2.fillConvexPoly(m, q, 1)
+                if d[m > 0].mean() < .03: keep.append(h)
+                else: only |= m * 255
+            s.cards = keep
+            if not d.any(): return s.cards
+            only = cv2.dilate(only, np.ones((n * 2 + 1, n * 2 + 1)))
+        s.last = soft; hyp, top, k, A = second(s.lib, im, s.M, [], round(wide * 1.5), only); owned = np.zeros(top.shape[:2], "u1")
+        for h in s.cards: cv2.fillConvexPoly(owned, cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].astype("i4"), 1)
+        mids = [cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].mean(0) for h in s.cards]; hyp = [h for h in hyp if all(np.linalg.norm(cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) - m) > 32 * k for m in mids)]
+        s.cards = s.cards + settle(hyp, top.shape, s.least, owned, .42); new = s.cards; back = np.linalg.inv(A); gr = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); all_ = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1])
+        for _ in range(8):  # piles of the same card
+            for h in new: h["top"] = A @ h["way"]
+            mids = [cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) for h in s.cards]; hyp = [h for h in siblings(s.lib, gr, all_, new, owned) if all(np.linalg.norm(cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) - m) > 32 * k for m in mids)]; new = settle(hyp, top.shape, 7, owned, .42)
+            for h in new: h["way"] = back @ h["top"]
+            s.cards += new
+            if not new: break
+        return s.cards
 
 
 def draw(top, out, good=None):

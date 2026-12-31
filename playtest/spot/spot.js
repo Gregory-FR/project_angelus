@@ -112,7 +112,7 @@ export function spot(before, after, find, { most = 90, said = [] } = {}) {
     let win = null; for (const c of next) { if (tries >= most) break; const v = look1(c); if (v.cost < (win || best).cost - 1e-9) win = v; } if (win) { best = win; going = true; }
   }
   const m = new Map(); for (const t of best.r.triggers) { const k = `${t.name}|${t.who}|${t.text}`; m.has(k) ? m.get(k).times++ : m.set(k, { ...t, times: 1 }); }
-  return { story: best.story.map(({ swap, ...t }) => t), triggers: [...m.values()], left: apart(best.r.seen, after), tries, seen: best.r.seen };
+  return { story: best.story.map(({ swap, ...t }) => t), triggers: [...m.values()], left: apart(best.r.seen, after), cost: best.cost, tries, seen: best.r.seen };
 }
 
 /** Goes through a film picture by picture and remembers who attacked this turn. next(frame) -> what spot() says, or null for the first. */
@@ -125,4 +125,15 @@ export class Spotter {
     const r = spot({ ...before, attacked: [...this.attacked] }, frame, this.find, { ...this.options, ...more });
     if (before.active === undefined) { const w = r.story.find(t => t.do === 'step' && t.step === 'upkeep'); if (w) this.attacked.clear(); } return r;
   }
+}
+
+/**
+ * A whole row of pictures at once. Life totals are often changed a while after the cards, so a few pictures may belong to one story:
+ * it tries joining up to `join` pictures and keeps the way of cutting the row that explains the most for the least.
+ * Returns [{ from, to, triggers, story, left }], where from and to are places in the row.
+ */
+export function row(frames, find, { join = 4, each = .5, ...options } = {}) {
+  const n = frames.length, best = [{ cost: 0, back: null }], attacked = i => { const s = new Set(); for (let k = Math.max(0, i - 2); k <= i; k++) for (const c of frames[k].cards) if (c.attacking != null) s.add(c.who); return [...s]; };
+  for (let j = 1; j < n; j++) { let win = null; for (let i = j - 1; i >= Math.max(0, j - join); i--) { const r = spot({ ...frames[i], attacked: attacked(i) }, frames[j], find, options), cost = best[i].cost + each + r.cost; if (!win || cost < win.cost - 1e-9) win = { cost, back: i, r }; } best[j] = win; }
+  const out = []; for (let j = n - 1; j > 0; j = best[j].back) out.unshift({ from: best[j].back, to: j, ...best[j].r }); return out;
 }
