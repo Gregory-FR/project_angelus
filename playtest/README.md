@@ -22,3 +22,6 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 - **Random games:** `node tools/fuzz.mjs 60 1 --hard list.txt` plays games full of awkward cards and checks that no card is lost.
 - **Real browser:** `python3 tools/build.py && node tools/shoot.cjs tests/table.scene.cjs /tmp/shots` drags cards, opens menus and answers boxes with a real pointer (15 checks).
 - **Next:** a smarter automatic player, then recognising triggers in videos.
+- **Spotting triggers from pictures** (`spot/`): give it the table before and after, and it works out which abilities went off in between. On 60 random games it had never
+  seen: with only what a camera sees (cards, tapped or not, life totals) it finds 75% of the triggers, and 94% of what it says is right. Knowing the step, graveyards and
+  counters: 84% and 92%. Measure with `node spot/measure.mjs 60 100 --camera`. It doesn't read pictures itself; that is the card recogniser's job.
