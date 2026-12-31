@@ -4,13 +4,18 @@ This file teaches the game. Read it top to bottom to learn to play, or jump to a
 It is written for two readers: a person who has never played, and a Claude session that is about to build or
 check something that must follow the rules.
 
-This repository is meant to become a playtest simulator that enforces the rules. Nothing of it is built yet; for now
-it holds this guide.
+This is Project Angelus. What it will be is still being decided with its owner; a playtest simulator that enforces the rules is the
+starting idea. Nothing is built yet; for now it holds this guide.
+
+**Claude also acts as the owner's rulebook on hand.** For a rules question: give the answer first, then the reason step by step, then the rule numbers.
+Quote the exact rule when there's an argument to settle. Say where the other player is half right. Finish with one sentence they can say at the table.
 
 - **Parts 1 to 3** are enough to play a real game.
 - **Parts 4 to 10** are how the rules work underneath.
 - **Part 11** is a list of traps, most of them mistakes that are easy to make even when you know the rules.
 - **Part 12** is what a program that enforces the rules has to do.
+- **Part 13** is real table arguments, settled. They are good first tests.
+- **Part 14** is where to look things up.
 
 Numbers in brackets, like (601.2), point to the official Comprehensive Rules. This guide follows the edition
 effective **6 November 2026**. Rule numbers move between editions, so check the edition before trusting a number.
@@ -547,14 +552,49 @@ The untap step has no priority. Cleanup has it only if state-based actions or tr
 **Testing**
 
 - Turn each example in this guide into a test, and use the examples in the Comprehensive Rules, which come with the right answer.
-- Write a test for each trap in part 11.
+- Write a test for each trap in part 11 and each argument in part 13.
 - Start with a small set: basic lands, plain creatures, the common keywords, a few instants, one counterspell. Add layers and
   replacements next, then card by card.
 - A card the engine can't handle yet should say so clearly rather than do something almost right.
 
 ---
 
-## 13. Where to look things up
+## 13. Table arguments, settled
+
+Each of these came up at a real table. Each has one right answer, so each should become a test.
+
+**1. A big blocker against a band.** *Guardian of the Gateless* (3/3, blocks any number, +1/+1 for each creature it's blocking) blocks a band of legendary creatures with
+"bands with other legendary creatures" and some creatures outside the band.
+- Blocking one member blocks the whole band (702.22h), and each member counts for the bonus.
+- The **attacker** divides the Guardian's damage, freely, among *everything* it's blocking, inside the band or not (702.22k).
+- This needs, when damage is assigned, a legendary creature with the ability and another legendary creature, both blocked by it. With plain banding, one creature is enough.
+
+**2. Oko on Magus of the Moon.** *Oko* turns *Magus of the Moon* ("Nonbasic lands are Mountains") into a 3/3 Elk with no abilities.
+- Nonbasic lands **stay Mountains**. Types are layer 4, losing abilities is layer 6, and an effect that has started keeps going (613.6).
+- It ends only when the Magus leaves the battlefield.
+
+**3. Reconnaissance after damage.** "{0}: Remove target attacking creature you control from combat and untap it."
+- Legal **after** damage is dealt. Players get priority then (510.3) and again in the end of combat step (511.1), and the creatures are still attacking
+  until combat ends (508.1k, 511.3). The damage stays dealt and they untap, ready to block.
+- "Damage doesn't use the stack" is true (510.2) and beside the point: this happens after damage, not between assigning and dealing it.
+
+**4. Commander removed on the way to combat.** A player says "moving to combat" and an opponent kills their commander.
+- Killed in the **main phase**: the phase hasn't ended, because not everyone passed in a row on an empty stack (500.2). The player gets priority again (117.3b) and may
+  recast it.
+- Killed in **beginning of combat**: no recast until the second main phase, unless it can be cast at instant speed.
+- If nobody said which: in tournaments a shortcut assumes beginning of combat (Tournament Rules 4.2, seen in search results, not read in full).
+  At a casual table, ask before it resolves.
+
+**5. When to kill Isshin.** *Isshin, Two Heavens as One* makes attack triggers happen an additional time.
+- In the **beginning of combat** step. In the main phase he can be recast. After attackers are declared, the abilities have already triggered twice.
+
+**6. "There's no priority before attackers."** There is. The beginning of combat step comes first (506.1), the active player gets priority in it (507.2), passing gives it to the next
+player (117.3d), and the step can't end until all pass (500.2). Half right: once the *declare attackers* step begins, attackers are declared before
+anyone gets priority (508.1, 508.2).
+
+---
+
+## 14. Where to look things up
 
 | Question | Rules |
 |---|---|
