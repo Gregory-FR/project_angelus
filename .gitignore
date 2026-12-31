@@ -1,3 +1,6 @@
 rulebook/dist/
 rulebook/.cache/
 __pycache__/
+playtest/dist/
+playtest/.cache/
+playtest/recordings/
