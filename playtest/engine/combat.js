@@ -4,7 +4,7 @@ const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.s
 export const combatMethods = {
   *combat() {
     const s = this.s, me = s.active; if (s.players[me].lost) return;
-    s.combat = { blocked: {} };
+    s.combat = { blocked: {}, gone: {} };
     s.step = 'beginCombat'; this.dirty(); this.stepTriggers('beginCombat'); yield* this.priority(); this.emptyMana();
     if (this.s.over) return;
     s.step = 'attackers'; this.dirty();
@@ -24,7 +24,7 @@ export const combatMethods = {
     for (const id of s.zones.battlefield) { const o = this.obj(id); o.attacking = null; o.blocking = null; }
     s.combat = null; this.dirty();
   },
-  defenderOf(k) { if (k == null) return null; if (isPlayer(k)) return num(k); const c = this.ch(k); return c ? (c.types.includes('battle') ? this.obj(k)?.chosen?.player ?? c.controller : c.controller) : null; },
+  defenderOf(k) { if (k == null) return null; if (isPlayer(k)) return num(k); if (this.s.combat?.gone[k] !== undefined) return this.s.combat.gone[k]; const c = this.ch(k); return c ? (c.types.includes('battle') ? this.obj(k)?.chosen?.player ?? c.controller : c.controller) : null; },
   removeFromCombat(id) { const o = this.obj(id); if (!o) return; o.attacking = null; o.blocking = null; this.dirty(); },
   canAttack(c) {
     if (!c.types.includes('creature') || c.tapped || c.sick) return false;
@@ -125,21 +125,21 @@ export const combatMethods = {
     return null;
   },
   /** Lethal damage to t from src, counting damage already there or being dealt now (702.19b, 702.2c). */
-  lethal(t, src, now = 0) { const o = this.obj(t.id); if (src.keywords.has('deathtouch')) return now > 0 ? 0 : 1; let n = t.types.includes('creature') ? t.toughness - o.damage : 0; if (t.types.includes('planeswalker')) n = Math.max(n, o.counters.loyalty || 0); return Math.max(0, n - now); },
+  lethal(t, src, hits = []) { const o = this.obj(t.id), before = hits.filter(h => h.to === t.id), now = before.reduce((n, h) => n + h.n, 0); let n = t.types.includes('creature') ? t.toughness - o.damage : 0; if (t.types.includes('planeswalker')) n = Math.max(n, o.counters.loyalty || 0); n = Math.max(0, n - now); return before.some(h => h.source.keywords.has('deathtouch')) ? 0 : src.keywords.has('deathtouch') ? Math.min(n, 1) : n; },
   *combatDamage(first) {
-    const s = this.s, f = this.field(), hits = [], sum = {};
+    const s = this.s, f = this.field(), hits = [];
     const strikes = c => first ? c.keywords.has('first strike') || c.keywords.has('double strike') : c.keywords.has('double strike') || !(s.combat.dealtFirst || []).includes(c.id); // 510.4
     const fighters = [...f.values()].filter(c => c.attacking || c.blocking);
     if (first) s.combat.dealtFirst = fighters.filter(strikes).map(c => c.id);
-    const add = (src, to, n) => { if (n > 0) { hits.push({ source: src, to, n, combat: true }); sum[to] = (sum[to] || 0) + n; } };
+    const add = (src, to, n) => { if (n > 0) { hits.push({ source: src, to, n, combat: true }); } };
     for (const c of fighters.filter(c => c.attacking && strikes(c))) {
-      const power = Math.max(0, c.power), to = this.obj(c.id).attacking, there = isPlayer(to) ? !this.player(num(to)).lost : f.has(to);
+      const power = Math.max(0, c.power), to = this.obj(c.id).attacking, there = isPlayer(to) ? !this.player(num(to)).lost : ['planeswalker', 'battle'].some(t => f.get(to)?.types.includes(t)) && !(to in s.combat.gone);
       const bl = fighters.filter(b => this.obj(b.id).blocking?.includes(c.id)); if (!power) continue;
       if (!s.combat.blocked[c.id]) { if (there) add(c, to, power); continue; }
       const trample = c.keywords.has('trample');
       if (!bl.length) { if (trample && there) add(c, to, power); continue; } // once blocked, always blocked (510.1c, 702.19d)
       if (bl.length === 1 && !(trample && there)) { add(c, bl[0].id, power); continue; }
-      const need = Object.fromEntries(bl.map(b => [b.id, this.lethal(b, c, sum[b.id] || 0)])), opts = [...bl.map(b => ({ ...this.opt(b.id), lethal: need[b.id] })), ...(trample && there ? [this.opt(to)] : [])];
+      const need = Object.fromEntries(bl.map(b => [b.id, this.lethal(b, c, hits)])), opts = [...bl.map(b => ({ ...this.opt(b.id), lethal: need[b.id] })), ...(trample && there ? [this.opt(to)] : [])];
       const suggest = {}; let left = power; for (const b of bl) { const n = Math.min(left, need[b.id]); suggest[b.id] = n; left -= n; } if (trample && there) suggest[to] = left; else suggest[bl[0].id] += left;
       const a = yield* this.ask({ kind: 'split', what: 'combatDamage', player: c.controller, title: `${c.name}: assign ${power} damage`, total: power, options: opts, suggest, source: c.id, check: v => trample && v[to] > 0 && bl.some(b => (v[b.id] || 0) < need[b.id]) ? 'With trample, give every blocker lethal damage first (702.19b).' : null });
       for (const [k, n] of Object.entries(a.split)) add(c, isPlayer(k) ? k : +k, n);
@@ -147,7 +147,7 @@ export const combatMethods = {
     for (const c of fighters.filter(c => c.blocking && !c.attacking && strikes(c))) {
       const power = Math.max(0, c.power), at = this.obj(c.id).blocking.filter(a => f.get(a)?.attacking); if (!power || !at.length) continue;
       if (at.length === 1) { add(c, at[0], power); continue; }
-      const suggest = {}; let left = power; for (const a of at) { const n = Math.min(left, this.lethal(f.get(a), c, sum[a] || 0)); suggest[a] = n; left -= n; } suggest[at[0]] += left;
+      const suggest = {}; let left = power; for (const a of at) { const n = Math.min(left, this.lethal(f.get(a), c, hits)); suggest[a] = n; left -= n; } suggest[at[0]] += left;
       const a = yield* this.ask({ kind: 'split', what: 'combatDamage', player: c.controller, title: `${c.name}: assign ${power} damage`, total: power, options: at.map(k => this.opt(k)), suggest, source: c.id });
       for (const [k, n] of Object.entries(a.split)) add(c, +k, n);
     }

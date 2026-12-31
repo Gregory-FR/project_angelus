@@ -94,7 +94,7 @@ export function parseFilter(phrase) {
 function done(f, alts) { f.alts = alts; return f; }
 
 const compare = (a, [op, n]) => op === '>=' ? a >= n : op === '<=' ? a <= n : op === '<' ? a < n : op === '>' ? a > n : a === n;
-export const hasSub = (ch, sub) => ch.subtypes.includes(sub) || (ch.types.includes('creature') || ch.types.includes('kindred')) && ch.keywords.has('changeling') && !NOT_CREATURE_SUBS.has(sub);
+export const hasSub = (ch, sub) => ch.subtypes.includes(sub) || (ch.types.includes('creature') || ch.types.includes('kindred')) && ch.allTypes && !NOT_CREATURE_SUBS.has(sub);
 const NOT_CREATURE_SUBS = new Set(['Aura', 'Equipment', 'Vehicle', 'Saga', 'Food', 'Treasure', 'Clue', 'Blood', 'Gold', 'Map', 'Plains', 'Island', 'Swamp', 'Mountain', 'Forest', 'Gate', 'Desert', 'Cave', 'Curse', 'Shrine', 'Arcane', 'Trap', 'Adventure', 'Lesson', 'Class', 'Room', 'Case', 'Role', 'Rune', 'Cartouche', 'Fortification', 'Locus', 'Lair', 'Sphere', 'Powerstone', 'Junk', 'Incubator', 'Contraption', 'Attraction']);
 
 /** ch: computed characteristics (or a last known snapshot). ctx: {you, self, that, defending, isOpp, chosenType, selfPower} */

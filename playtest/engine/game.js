@@ -11,7 +11,7 @@ import { manualMethods } from './manual.js';
 import { triggerMethods } from './triggers.js';
 import { specialMethods } from './special.js';
 
-const SHARED = new Set(['def', 'srcDef', 'defs', 'ability', 'effect', 'ch', 'lki', 'src', 'trig', 'token', 'steps', 'mods', 'filter', 'card', 'sacrificed', 'castList']);
+const SHARED = new Set(['def', 'srcDef', 'defs', 'ability', 'effect', 'ch', 'lki', 'src', 'trig', 'token', 'steps', 'mods', 'filter', 'card', 'sacrificed', 'castList', 'gone']);
 function clone(v, k) {
   if (v === null || typeof v !== 'object' || SHARED.has(k) && k !== 'token') return v;
   if (Array.isArray(v)) return v.map(x => clone(x));
@@ -33,7 +33,7 @@ export class Game {
     const life = format === 'commander' ? 40 : 20;
     this.s = {
       players: players.map((p, i) => ({ i, name: p.name, life: p.life ?? life, poison: 0, energy: 0, mana: [], library: [], hand: [], graveyard: [], landPlays: 0, extraLands: 0, turnStart: -1, cmdDamage: {}, cmdCasts: {}, lost: false, drewEmpty: false, turnsTaken: 0 })),
-      objs: {}, zones: { battlefield: [], exile: [], stack: [], command: [] }, lki: {}, moved: {},
+      objs: {}, zones: { battlefield: [], exile: [], stack: [], command: [] }, lki: {}, gone: {}, moved: {},
       fx: [], rulesFor: [], linked: {}, pend: [], delayed: [], until: [], shields: {}, turn: 0, active: 0, step: null, ts: 1, nextId: 1, nextCard: 1, rng: seed >>> 0 || 1,
       did: {}, log: [], extraTurns: [], extraPhases: [], combat: null, monarch: null, over: null, fog: false, priority: null, passes: 0, stateTriggered: {}, onceUsed: {}, searching: null,
     };
@@ -95,7 +95,7 @@ export class Game {
   }
   zoneList(zone, owner) { return ['library', 'hand', 'graveyard'].includes(zone) ? this.player(owner)[zone] : this.s.zones[zone]; }
   /** Control changed hands: it's "new" for summoning sickness and leaves combat (506.4). */
-  noteControl(id, who) { const o = this.obj(id); if (o.controller0 === who) return; o.controller0 = who; o.since = this.s.ts++; o.attacking = null; o.blocking = null; }
+  noteControl(id, who) { const o = this.obj(id); if (o.controller0 === who) return; if (this.s.combat) this.s.combat.gone[id] = o.controller0; o.controller0 = who; o.since = this.s.ts++; o.attacking = null; o.blocking = null; }
 
   // ---------- asking players ----------
   /** The only place where the game waits. `d` may be a function so that it can be rebuilt after a manual change. */
@@ -171,12 +171,12 @@ export class Game {
       const l = s.players[i].hand.filter(id => this.obj(id).def.abilities.some(a => a.q === 'openingHand')); if (!l.length) continue;
       const r = yield* this.choose(i, 'opening', `${s.players[i].name}: begin the game with these on the battlefield?`, l.map(k => this.opt(k)), { min: 0, max: l.length, always: true }); if (r.length) yield* this.moveAll(r.map(id => ({ id, to: 'battlefield', controller: i })));
     }
-    let start = this.config.startStep || null;
+    let start = this.config.startStep || null, last = s.active; // whose normal turn it was last: extra turns don't change the order (500.7)
     while (!this.s.over) {
       yield* this.turn(start); start = null;
       if (this.s.over) break;
-      const extra = this.s.extraTurns.pop();
-      this.s.active = extra !== undefined && !this.s.players[extra].lost ? extra : this.next(this.s.active);
+      let extra; do extra = this.s.extraTurns.pop(); while (extra !== undefined && this.s.players[extra].lost);
+      this.s.active = extra ?? (last = this.next(last));
     }
     this.log(this.s.over.text, { big: true });
   }
@@ -199,7 +199,7 @@ export class Game {
   /** Moves a card without any event. A new object each time (400.7). Returns the new id. */
   relocate(id, zone, { where = 'bottom', controller, ...more } = {}) {
     const o = this.obj(id); if (!o) return null;
-    if (o.zone === 'battlefield' || o.zone === 'stack') this.s.lki[id] = this.ch(id);
+    if (o.zone === 'battlefield' || o.zone === 'stack') this.s.lki[id] = this.ch(id); if (o.zone === 'stack') this.s.gone[id] = o;
     const list = this.zoneList(o.zone, o.owner), at = list.indexOf(id); if (at >= 0) list.splice(at, 1);
     delete this.s.objs[id];
     const keepFace = zone === 'stack' || zone === 'battlefield' ? o.def : null;
@@ -211,7 +211,7 @@ export class Game {
   // ---------- turn ----------
   *turn(startStep) {
     const s = this.s, me = s.active, p = s.players[me];
-    s.turn++; p.turnsTaken++; s.did = {}; s.onceUsed = {}; s.fog = false; p.turnStart = s.ts++; p.landPlays = 0; p.extraLands = 0; s.extraPhases = [];
+    s.turn++; p.turnsTaken++; s.did = {}; s.gone = {}; s.onceUsed = {}; s.fog = false; p.turnStart = s.ts++; p.landPlays = 0; p.extraLands = 0; s.extraPhases = [];
     this.dirty();
     this.log(`Turn ${s.turn}: ${p.name}`, { big: true, player: me });
     let phases = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
@@ -230,10 +230,10 @@ export class Game {
     s.step = name; this.dirty();
     if (name === 'untap') {
       this.phasingStep(me);
-      const list = [];
-      for (const c of this.field().values()) if (c.controller === me && c.tapped) {
+      const list = [], mine = [...this.field().values()].filter(c => c.controller === me), held = new Set(mine.map(c => c.id).filter(i => this.obj(i).stunned)); for (const i of held) this.obj(i).stunned = false; // only this untap step, tapped or not
+      for (const c of mine) if (c.tapped) {
         const o = this.obj(c.id);
-        if (o.stunned) { o.stunned = false; continue; }
+        if (held.has(c.id)) continue;
         if (c.counters.stun > 0) { o.counters.stun--; continue; }
         if (c.rules.some(r => /untap during/.test(r.rule))) continue;
         if (c.abilities.some(a => a.q === 'mayNotUntap') && !(yield* this.yes(me, `Untap ${c.name}?`))) continue;
@@ -243,7 +243,7 @@ export class Game {
       return; // nobody gets priority (502.4)
     }
     if (name === 'draw' && !this.playerRule('skipDraw', me) && !(s.turn === 1 && s.players.length === 2 && !this.config.startStep)) yield* this.draw(me, 1);
-    if (name === 'main1') for (const c of [...this.field().values()]) if (c.controller === me && c.subtypes.includes('Saga')) yield* this.addCounters([{ to: c.id, kind: 'lore', n: 1 }]);
+    if (name === 'main1') for (const c of [...this.field().values()]) if (c.controller === me && c.subtypes.includes('Saga')) yield* this.addCounters([{ to: c.id, kind: 'lore', n: 1 }], { turn: true });
     if (name === 'cleanup') { yield* this.cleanup(); return; }
     this.stepTriggers(name);
     yield* this.priority();
@@ -319,15 +319,18 @@ export class Game {
 
   // ---------- state-based actions (704) ----------
   *stateActions() {
-    const s = this.s, die = [], destroy = [], losers = [], ev = [];
+    const s = this.s, die = [], destroy = [], losers = [], cancel = [], sac = [];
+    yield* this.returnHome();
     for (const p of s.players) if (!p.lost) {
+      const drewEmpty = p.drewEmpty; p.drewEmpty = false; // only since the last check
       if (this.playerRule('cantLose', p.i)) continue;
       if (p.life <= 0 && !this.playerRule('zeroLifeOk', p.i)) losers.push([p.i, 'has 0 or less life']);
       else if (p.poison >= 10) losers.push([p.i, 'has ten or more poison counters']);
-      else if (p.drewEmpty) losers.push([p.i, 'drew from an empty library']);
+      else if (drewEmpty) losers.push([p.i, 'drew from an empty library']);
       else for (const [c, n] of Object.entries(p.cmdDamage)) if (n >= 21) { losers.push([p.i, 'took 21 or more damage from one commander']); break; }
     }
-    if (losers.length) { for (const [i, why] of losers) this.lose(i, why, true); this.checkOver(); return true; }
+    const leave = () => { for (const [i, why] of losers) this.lose(i, why, true); this.checkOver(); return true; }; // everything below happens together with it (704.3)
+    if (losers.length && this.alive().length - losers.length < 2) return leave();
     // cards that stopped being tokens' homes
     for (const id of Object.keys(s.objs)) { const o = s.objs[id]; if (o.token && o.zone !== 'battlefield' && o.zone !== 'stack') { const l = this.zoneList(o.zone, o.owner), k = l.indexOf(+id); if (k >= 0) l.splice(k, 1); delete s.objs[id]; this.dirty(); } }
     const f = this.field(); let changed = false;
@@ -335,30 +338,36 @@ export class Game {
       const o = this.obj(c.id);
       if (c.types.includes('creature')) {
         if (c.toughness <= 0) die.push(c.id);
-        else if (!c.keywords.has('indestructible') && (o.damage >= c.toughness || o.deathtouched && o.damage > 0)) destroy.push(c.id);
+        else if (!c.keywords.has('indestructible') && (o.damage >= c.toughness || o.deathtouched)) destroy.push(c.id);
       }
+      o.deathtouched = false; // only since the last check (704.5h)
       if (c.types.includes('planeswalker') && !(c.counters.loyalty > 0)) die.push(c.id);
       if (c.types.includes('battle') && !(c.counters.defense > 0)) die.push(c.id);
       const isAura = c.subtypes.includes('Aura');
       if (isAura && !this.legalAttach(c.id, o.attachedTo)) { if (o.def.bestowBase) { o.def = o.def.bestowBase; o.attachedTo = null; o.ts = s.ts++; changed = true; this.log(`${c.name} stops being an Aura and is a creature again.`, { rule: '702.103f' }); } else die.push(c.id); }
       if (!isAura && o.attachedTo != null) { const t = f.get(o.attachedTo); if (!t || !t.types.includes('creature') || c.types.includes('creature') || this.protectedFrom(t, c)) { o.attachedTo = null; changed = true; } }
       const plus = c.counters['+1/+1'] || 0, minus = c.counters['-1/-1'] || 0;
-      if (plus > 0 && minus > 0) { const n = Math.min(plus, minus); o.counters['+1/+1'] -= n; o.counters['-1/-1'] -= n; changed = true; }
+      if (plus > 0 && minus > 0) cancel.push([c.id, Math.min(plus, minus)]);
       if (c.subtypes.includes('Saga')) {
         const last = Math.max(0, ...c.abilities.filter(a => a.trig?.chapters).flatMap(a => a.trig.chapters));
         const waiting = [...s.zones.stack, ...s.pend.map(p => p)].some(x => (typeof x === 'object' ? x : this.obj(x))?.source === c.id);
-        if (last && (c.counters.lore || 0) >= last && !waiting) { changed = true; yield* this.sacrificeThese(c.controller, [c.id]); }
+        if (last && (c.counters.lore || 0) >= last && !waiting && !c.rules.some(r => r.rule === "can't be sacrificed")) sac.push(c.id);
       }
     }
     // legend rule
     const names = new Map();
     for (const c of f.values()) if (c.supertypes.includes('Legendary') && c.name && this.obj(c.id) && !this.playerRule('noLegendRule', c.controller)) { const k = c.controller + '/' + c.name; names.set(k, [...(names.get(k) || []), c.id]); }
     for (const ids of names.values()) if (ids.length > 1) { const [keep] = yield* this.choose(this.ch(ids[0]).controller, 'legend', `Legend rule: keep which ${this.name(ids[0])}?`, ids.map(i => this.opt(i))); die.push(...ids.filter(i => i !== keep)); }
+    const worlds = [...f.values()].filter(c => c.supertypes.includes('World')); // 704.5k: only the newest one stays
+    if (worlds.length > 1) { const age = c => this.obj(c.id).ts, top = Math.max(...worlds.map(age)); die.push(...worlds.filter(c => age(c) < top).map(c => c.id)); this.log('A newer world enchantment replaces the old one.', { rule: '704.5k' }); }
     if (changed) this.dirty();
     const really = [];
-    for (const id of new Set(destroy)) if (!die.includes(id)) { if (this.saved(id)) changed = true; else really.push(id); }
-    const all = [...new Set([...die, ...really])];
-    if (all.length) { yield* this.moveAll(all.map(id => ({ id, to: 'graveyard', cause: 'sba' }))); return true; }
+    for (const id of new Set(destroy)) if (!die.includes(id)) { if (this.regenerates(id)) changed = true; else really.push(id); }
+    const all = [...new Set([...die, ...really, ...sac])];
+    if (all.length) yield* this.moveAll(all.map(id => ({ id, to: 'graveyard', cause: sac.includes(id) ? 'sacrifice' : 'sba' })));
+    for (const [id, n] of cancel) { const o = this.obj(id); if (o) { o.counters['+1/+1'] -= n; o.counters['-1/-1'] -= n; this.dirty(); changed = true; } }
+    if (losers.length) return leave();
+    if (all.length) return true;
     // commanders may go home (903.9a)
     for (const o of Object.values(s.objs)) if (o.commander && ['graveyard', 'exile'].includes(o.zone) && !o.askedHome) {
       o.askedHome = true;
@@ -367,24 +376,27 @@ export class Game {
     }
     return changed;
   }
-  /** Regeneration and shield counters step in for a destruction. */
-  saved(id) {
+  /** What steps in when an effect destroys something: a shield counter (122.1c) or regeneration (701.19). State-based actions know only the second. */
+  *saved(id, noRegen) {
+    const o = this.obj(id), regen = o.regen > 0 && !noRegen;
+    if (o.counters.shield > 0 && !(regen && (yield* this.choose(this.ch(id).controller, 'replacement', `${this.name(id)} would be destroyed`, [{ key: 'shield', label: 'Remove a shield counter' }, { key: 'regen', label: 'Regenerate' }]))[0] === 'regen')) { o.counters.shield--; this.dirty(); this.log(`A shield counter saves ${this.name(id)}.`, { rule: '122.1c' }); return true; }
+    return regen && this.regenerates(id);
+  }
+  regenerates(id) {
     const o = this.obj(id);
-    if (o.counters.shield > 0) { o.counters.shield--; o.damage = 0; o.deathtouched = false; this.dirty(); this.log(`A shield counter saves ${this.name(id)}.`); return true; }
     if (o.regen > 0) { o.regen--; o.damage = 0; o.deathtouched = false; o.attacking = null; o.blocking = null; if (!o.tapped) this.tapAll([id]); this.dirty(); this.log(`${this.name(id)} regenerates.`); return true; }
     return false;
   }
   lose(i, why, quiet) {
     const p = this.player(i); if (p.lost) return; if (why !== 'concedes' && this.playerRule('cantLose', i)) { this.log(`${p.name} can't lose the game.`, { rule: '104.3f' }); return; } p.lost = true; this.log(`${p.name} loses the game: ${why}.`, { big: true });
     this.fire([{ type: 'playerLost', player: i }]);
-    const s = this.s; // 800.4a
-    s.fx = s.fx.filter(f => !(f.you === i && f.mods.some(m => m.control !== undefined)));
+    const s = this.s, before = this.field(), out = []; // 800.4a
+    s.fx = s.fx.filter(f => !f.mods.some(m => m.control === i || m.control === 'you' && f.you === i));
+    for (const o of Object.values(s.objs)) if (o.owner === i || o.kind === 'ability' && o.controller === i) { const l = this.zoneList(o.zone, o.owner ?? i), k = l.indexOf(o.id); if (k >= 0) l.splice(k, 1); if (before.has(o.id)) { s.lki[o.id] = before.get(o.id); out.push([o.id, null]); } delete s.objs[o.id]; }
     this.dirty();
-    const keepOut = [...this.field().values()].filter(c => c.controller === i && c.owner !== i).map(c => c.id);
-    for (const o of Object.values(s.objs)) if (o.owner === i || o.kind === 'ability' && o.controller === i) { const l = this.zoneList(o.zone, o.owner ?? i), k = l.indexOf(o.id); if (k >= 0) l.splice(k, 1); if (o.zone === 'battlefield') s.lki[o.id] = this.ch(o.id); delete s.objs[o.id]; }
-    this.dirty();
-    for (const id of keepOut) if (this.obj(id)) this.relocate(id, 'exile');
+    for (const id of [...[...this.field().values()].filter(c => c.controller === i).map(c => c.id), ...s.zones.stack.filter(k => this.obj(k).controller === i)]) { const to = this.relocate(id, 'exile'); if (before.has(id)) out.push([id, to]); }
     s.pend = s.pend.filter(t => t.controller !== i); s.delayed = s.delayed.filter(t => t.controller !== i);
+    this.fire(out.flatMap(([id, newId]) => { const e = { id, newId, ch: before.get(id), from: 'battlefield', to: newId ? 'exile' : null }; return [{ type: 'leaves', ...e }, ...(newId ? [{ type: 'exiled', ...e }] : [])]; }), before);
     if (s.monarch === i) s.monarch = this.alive().includes(s.active) ? s.active : this.next(i);
     if (!quiet) this.checkOver();
   }

@@ -108,7 +108,7 @@ export const specialMethods = {
         if (hit && !this.whyNotCast(who, hit, 0, { free: true }) && (yield* this.yes(who, `Cast ${this.name(hit)} without paying its mana cost?`, { cards: [hit] }))) yield* this.cast(who, hit, { free: true });
         const rest = seen.filter(i => this.obj(i)?.zone === 'exile'); this.shuffleList(rest); for (const i of rest) this.relocate(i, 'library'); return;
       }
-      case 'hiveMind': { const id = ctx.it?.[0]; if (this.obj(id)?.zone !== 'stack') return; const caster = ctx.that; for (const p of this.order()) if (p !== caster) yield* this.copySpell(id, p); return; }
+      case 'hiveMind': { const id = ctx.it?.[0]; if (!this.spellOf(id)) return; const caster = ctx.that; for (const p of this.order()) if (p !== caster) yield* this.copySpell(id, p); return; }
       case 'livingEnd': {
         const all = this.order().flatMap(p => this.player(p).graveyard.filter(i => this.ch(i).types.includes('creature')).map(id => ({ id, p }))); const m = all.length ? yield* this.moveAll(all.map(x => ({ id: x.id, to: 'exile' }))) : {};
         const die = this.permanents(C, ctx); if (die.length) yield* this.moveAll(die.map(c => ({ id: c.id, to: 'graveyard', cause: 'sacrifice' })));

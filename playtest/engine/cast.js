@@ -178,9 +178,10 @@ export const castMethods = {
       if (kick.multi) { let max = 0; while (max < 20 && can(max + 1)) max++; if (max) { const a = yield* this.ask({ kind: 'number', player: p, title: `${name}: how many times do you pay the multikicker ${kick.cost}?`, min: 0, max, cancel: true }); if (a.cancel) return back(); o.kicked = a.n; } }
       else if (can(1)) { const r = yield* this.choose(p, 'may', `Pay the kicker ${kick.cost} for ${name}?`, [{ key: 'yes', label: 'Yes' }, { key: 'no', label: 'No' }], { always: true, cancel: true }); if (!r) return back(); o.kicked = r[0] === 'yes' ? 1 : 0; }
     }
-    if (/\{X\}/.test(def.cost)) {
-      if (free || how && !/X/.test(how.cost.mana || '')) o.x = 0;
-      else { const max = this.biggestX(p, o, def, way, how); const a = yield* this.ask({ kind: 'number', player: p, what: 'x', title: `${name}: choose X`, min: 0, max, cancel: true }); if (a.cancel) return back(); o.x = a.n; }
+    const lifeX = def.abilities.some(a => a.kind === 'addcost' && a.cost?.life === 'x');
+    if (/\{X\}/.test(def.cost) || lifeX) {
+      if (!lifeX && (free || how && !/X/.test(how.cost.mana || ''))) o.x = 0;
+      else { const max = lifeX ? Math.max(0, Math.min(this.player(p).life, /X/.test(def.cost) && !free ? this.biggestX(p, o, def, way, how) : Infinity)) : this.biggestX(p, o, def, way, how); const a = yield* this.ask({ kind: 'number', player: p, what: 'x', title: `${name}: choose X`, min: 0, max, cancel: true }); if (a.cancel) return back(); o.x = a.n; }
       this.dirty();
     }
     // c, d) targets and division

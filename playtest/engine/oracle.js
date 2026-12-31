@@ -215,7 +215,7 @@ const CLAUSES = [
   R(/^(?:you )?(scry|surveil) (x|\d+)$/i, m => [{ do: m[1].toLowerCase(), amount: amount(m[2]) }]),
   R(/^(?:you )?investigate(?: (twice))?$/i, m => [{ do: 'token', amount: m[1] ? 2 : 1, token: readToken('Clue token') }]),
   R(/^proliferate$/i, () => [{ do: 'proliferate' }]),
-  R(/^destroy (.+?)(\. (?:it|they) can't be regenerated)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'destroy', what: r }] : null; }),
+  R(/^destroy (.+?)(\. (?:it|they) can't be regenerated)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'destroy', what: r, noRegen: !!m[2] }] : null; }),
   R(/^exile (.+?) until ~ leaves the battlefield$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'exileUntil', what: r }]; }),
   R(/^exile (.+?), then return (?:it|that card|them|those cards) to the battlefield under (its|their|your) (?:owner's|owners'|control)(?: control)?(?: (tapped))?$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'exile', what: r }, { do: 'putOnto', what: { ref: 'it' }, under: /your/i.test(m[2]) ? 'you' : 'owner', tapped: !!m[3] }]; }),
   R(/^exile the top (?:(\w+) )?cards? of (your|their|target player's|each player's) library$/i, (m, p) => { if (/target|each/i.test(m[2])) return null; return [{ do: 'exileTop', who: /your/i.test(m[2]) ? { ref: 'you' } : { ref: 'thatPlayer' }, amount: m[1] ? amount(m[1]) : 1 }]; }),
@@ -458,7 +458,8 @@ const S = (re, fn) => [re, fn];
 
 const TRIGGERS = [
   S(/^(.+?) enters?(?: the battlefield)?( under your control| under an opponent's control| tapped| untapped)?$/i, m => { const s = subject(m[1]); if (!s) return null; if (/your/i.test(m[2] || '')) s.filter && (s.filter.ctrl = 'you'); if (/opponent/i.test(m[2] || '')) s.filter && (s.filter.ctrl = 'opp'); return { on: ['enters'], s }; }),
-  S(/^(.+?) enters or (attacks|dies|leaves the battlefield|deals combat damage to a player)$/i, m => { const s = subject(m[1]); return s && { on: ['enters', { attacks: 'attacks', dies: 'dies' }[m[2].toLowerCase()] || (/leaves/i.test(m[2]) ? 'leaves' : 'combatDamagePlayer')], s }; }),
+  S(/^(.+?) enters or (attacks|dies|leaves the battlefield)$/i, m => { const s = subject(m[1]); return s && { on: ['enters', { attacks: 'attacks', dies: 'dies' }[m[2].toLowerCase()] || 'leaves'], s }; }),
+  S(/^(.+?) enters or deals combat damage to a player$/i, m => { const s = subject(m[1]); return s && { any: [{ on: ['enters'], s }, { on: ['damage'], s, combat: true, to: 'player' }] }; }),
   S(/^~ is put into your graveyard from your library$/i, () => ({ on: ['toGraveyard'], self: true, whose: 'you', from: 'library' })),
   S(/^(.+?) is put into (your|an opponent's) graveyard from the battlefield$/i, m => { const s = subject(m[1]); return s && { on: ['dies'], s, grave: /your/i.test(m[2]) ? 'you' : 'opp' }; }),
   S(/^(~ dies) or (another .+? you control) is put into a graveyard from the battlefield$/i, m => { const f = parseFilter(m[2]); return f && { on: ['dies'], s: { self: true, filter: f } }; }),

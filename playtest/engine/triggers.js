@@ -32,7 +32,7 @@ export const triggerMethods = {
         for (const t of a.trig.any || [a.trig]) {
           const hit = this.triggerHit(t, e, c, before); if (!hit) continue;
           if (t.batch || t.s?.batch && !(hit.isSelf && !t.s.filter)) { const k = `${c.id}/${a.text}/${e.type}/${hit.perPlayer ?? ''}`; if (batchSeen.has(k)) { const p = this.s.pend.findLast(x => x.source === c.id && x.ability === a); if (p) { p.ctx.it = [...new Set([...p.ctx.it, ...hit.it])]; if (e.amount) p.ctx.n += e.amount; } continue; } batchSeen.add(k); }
-          this.addTrigger(a, c, hit, e);
+          this.addTrigger(a, c, hit, e, {}, old && before);
         }
       }
     }
@@ -41,14 +41,14 @@ export const triggerMethods = {
     // "until ... leaves the battlefield" ends at once, without the stack (610.3)
     for (const e of events) if (e.type === 'leaves') for (const u of this.s.until.filter(u => u.source === e.id)) { this.s.until.splice(this.s.until.indexOf(u), 1); this.returnNow ||= []; this.returnNow.push(...u.cards); }
   },
-  addTrigger(a, c, hit, e, extra = {}) {
+  addTrigger(a, c, hit, e, extra = {}, before) {
     const you = c.controller;
     if (this.s.players[you].lost) return;
     const ctx = { you, self: c.id, src: c, it: hit.it || [], map: hit.map || {}, that: hit.that, n: hit.n ?? 0, defending: hit.defending, attacked: hit.attacked, x: this.obj(c.id)?.x, stormCount: e?.before, ...extra };
     if (a.cond && !this.cond(a.cond, ctx)) return; // 603.4, checked again on resolution
     if (a.limit) { const k = `${c.id}/${a.text}`; if (this.s.onceUsed[k]) return; this.s.onceUsed[k] = true; }
     let times = 1;
-    for (const v of this.field().values()) for (const r of v.abilities) if (r.kind === 'playerRule' && r.q === 'double' && v.controller === you && e && e.type === r.on && e.ch && matches(r.filter, e.ch, { you, self: v.id }) && !hit.fromStack) times++;
+    for (const v of (before || this.field()).values()) for (const r of v.abilities) if (r.kind === 'playerRule' && r.q === 'double' && v.controller === you && e && e.type === r.on && e.ch && matches(r.filter, e.ch, { you, self: v.id }) && !hit.fromStack) times++;
     if (e?.type === 'enters') for (const v of this.field().values()) for (const r of v.abilities) if (r.q === 'noEnterTriggers' && matches(r.filter, e.ch, { you: v.controller })) return;
     for (let k = 0; k < times; k++) this.s.pend.push({ controller: you, source: c.id, name: c.name, ability: a, ch: c, ctx, cause: hit.cause || this.describe(e), extra: k > 0 });
   },
@@ -78,7 +78,7 @@ export const triggerMethods = {
       }
       case 'youAttack': return e.player === you && e.ids.filter(i => !t.filter || matches(t.filter, this.ch(i), ctx)).length >= t.n ? { it: e.ids, defending: e.defending } : null;
       case 'unblocked': { const r = subj(e.id, e.ch); return r.ok && (!t.player || isPlayer(this.obj(e.id)?.attacking)) ? { ...it, defending: e.defending, that: e.defending } : null; }
-      case 'blocks': { if (t.s?.self && e.id === c.id || t.s?.filter && matches(t.s.filter, e.ch, ctx) || subj(e.id, e.ch).ok) { if (t.blocked === 'self' && e.blocked !== c.id) return null; if (!t.each && !e.first && t.blocked !== 'self') return null; return { it: [t.blocked === 'self' ? e.id : e.blocked], defending: you }; } return null; }
+      case 'blocks': { if (t.s?.self && e.id === c.id || t.s?.filter && matches(t.s.filter, e.ch, ctx) || subj(e.id, e.ch).ok) { if (t.blocked === 'self' && e.blocked !== c.id) return null; if (!t.each && !e.first && t.blocked !== 'self') return null; return { it: [t.blocked === 'self' || !t.each ? e.id : e.blocked], defending: you }; } return null; }
       case 'becomesBlocked': { const r = subj(e.id, e.ch); if (!r.ok || !t.each && !e.first) return null; return { it: [t.each ? e.by : t.s.self ? c.id : e.id], defending: e.defending, n: e.count }; }
       case 'damage': {
         if (t.combat && !e.combat) return null;
@@ -191,7 +191,7 @@ export const triggerMethods = {
     this.log(`${t.name} triggers: ${a.text.replaceAll('~', t.name)}`, { player: t.controller, cause: t.cause, trigger: true });
     this.dirty(); this.targetedEvents(o);
   },
-  offStack(id) { const l = this.s.zones.stack, i = l.indexOf(id); if (i >= 0) l.splice(i, 1); delete this.s.objs[id]; this.dirty(); },
+  offStack(id) { const l = this.s.zones.stack, i = l.indexOf(id); if (i >= 0) l.splice(i, 1); this.s.lki[id] = this.ch(id); this.s.gone[id] = this.s.objs[id]; delete this.s.objs[id]; this.dirty(); },
   targetedEvents(o) {
     const ev = [], seen = new Set();
     for (const k of (o.targets || []).flat()) if (!isPlayer(k) && !seen.has(k) && this.obj(k)?.zone === 'battlefield') { seen.add(k); ev.push({ type: 'targeted', id: k, by: o.id, player: o.controller, spell: o.kind === 'card', aura: o.def?.subtypes.includes('Aura') }); }

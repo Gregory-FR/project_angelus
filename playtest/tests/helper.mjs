@@ -4,6 +4,7 @@ import { card } from '../tools/cards.mjs';
 /**
  * table([{name, field:[names], hand, graveyard, library, life, commanders}], {step, active})
  * Cards on the field are put there before the game starts, so they aren't summoning sick for the first player.
+ * 'Pacifism > Grizzly Bears' on a field puts the Aura or Equipment on that creature.
  */
 export function table(players, { active = 0, step = 'main1', format, seed = 7, sick = false, order } = {}) {
   const g = new Game({
@@ -14,10 +15,12 @@ export function table(players, { active = 0, step = 'main1', format, seed = 7, s
         for (const n of p.hand || []) g.newCard(card(n), i, 'hand');
         for (const n of p.graveyard || []) g.newCard(card(n), i, 'graveyard');
       });
-      for (const [i, n] of order || players.flatMap((p, i) => (p.field || []).map(n => [i, n]))) {
-        const id = g.newCard(card(n), i, 'battlefield'), o = g.obj(id); o.since = sick ? 1e6 : -2;
-        if (o.def.loyalty) o.counters.loyalty = o.def.loyalty;
+      const on = [];
+      for (const [i, whole] of order || players.flatMap((p, i) => (p.field || []).map(n => [i, n]))) {
+        const [n, host] = whole.split(' > '), id = g.newCard(card(n), i, 'battlefield'), o = g.obj(id); o.since = sick ? 1e6 : -2;
+        if (o.def.loyalty) o.counters.loyalty = o.def.loyalty; if (host) on.push([o, host]);
       }
+      for (const [o, host] of on) o.attachedTo = g.s.zones.battlefield.find(i => g.obj(i).def.name === host);
     },
   });
   /** With a single legal target and no answer given, that's the one. */
