@@ -373,7 +373,7 @@ export const effectMethods = {
       case 'damage': {
         const src = st.source.ref === 'self' ? ctx.src || this.ch(ctx.self) : this.ch(this.objsOf(st.source, ctx)[0] ?? ctx.it?.[0]); if (!src) return;
         const source = st.source.ref === 'self' && this.obj(ctx.self) && this.ch(ctx.self) || src, hits = [], amt = n(st.amount);
-        const go = (to, a) => { for (const r of to) { if (r.ref === 'target') ctx.it = (ctx.targets[r.i] || []).filter(k => !isPlayer(k)); const many = r.many && this.objsOf(r, ctx).some(k => this.obj(k).zone === 'battlefield'); if (!many) for (const p of players(r)) hits.push({ source, to: pk(p), n: a }); if (r.ref === 'thatPlayer' || !['you', 'players', 'opponents', 'defending', 'controllerOf', 'ownerOf'].includes(r.ref)) for (const k of this.objsOf(r, ctx)) hits.push({ source, to: k, n: a }); } };
+        const go = (to, a) => { for (const r of to) { if (r.ref === 'target') ctx.it = (ctx.targets?.[r.i] || []).filter(k => !isPlayer(k)); const many = r.many && this.objsOf(r, ctx).some(k => this.obj(k).zone === 'battlefield'); if (!many) for (const p of players(r)) hits.push({ source, to: pk(p), n: a }); if (r.ref === 'thatPlayer' || !['you', 'players', 'opponents', 'defending', 'controllerOf', 'ownerOf'].includes(r.ref)) for (const k of this.objsOf(r, ctx)) hits.push({ source, to: k, n: a }); } };
         go(st.to, amt); if (st.also) go(st.also.to, n(st.also.amount));
         return yield* this.damage(hits);
       }

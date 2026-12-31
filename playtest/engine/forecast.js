@@ -19,7 +19,7 @@ export function forecast(copy, most = 400) {
       g.answer({ do: 'pass' });
     } else if (q.kind === 'choose' && q.what === 'may') { asked = true; g.answer({ pick: [q.options[0].key] }); }
     else if (q.kind === 'choose' && q.what === 'orderTriggers') { asked = true; g.answer({ pick: q.options.map(o => o.key) }); }
-    else { stopped = `Then ${who} has a choice to make: ${q.title}`; break; }
+    else { stopped = `Then ${who === 'You' ? 'you have' : who + ' has'} a choice to make: ${q.title}`; break; }
   }
   const now = field(g), cards = [], gone = [], made = [];
   for (const [id, a] of before.field) { const b = now.get(id); if (!b) gone.push(a); else if (a.pt !== b.pt || a.who !== b.who || JSON.stringify(a.counters) !== JSON.stringify(b.counters)) cards.push({ id, name: a.name, who: b.who, from: a.pt, to: b.pt, counters: b.counters }); }
