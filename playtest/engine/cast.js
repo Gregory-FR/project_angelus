@@ -421,7 +421,7 @@ export const castMethods = {
       let c = this.candidates(p, t, o); if (i && (t.filter?.other || t.other)) c = c.filter(k => !targets.flat().includes(k));
       if (c.length < min) return null;
       if (!c.length || !max) { targets.push([]); continue; }
-      const r = yield* this.choose(p, 'target', `${o.name || o.def?.name || this.name(o.id)}: choose ${t.text}`, c.map(k => this.opt(k)), { min, max: Math.min(max, t.divide ? (typeof t.divide === 'number' ? t.divide : x) : max), cancel, always: !must && cancel, source: o.id });
+      const r = yield* this.choose(p, 'target', `${o.name || o.def?.name || this.name(o.id)}: choose ${t.text}`, c.map(k => this.opt(k)), { min, max: Math.min(max, t.divide ? (typeof t.divide === 'number' ? t.divide : x) : max), cancel, always: !must && cancel, source: o.id, effect, sofar: [...targets] });
       if (!r) return false;
       targets.push(r);
       if (t.divide) {

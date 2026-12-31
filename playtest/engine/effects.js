@@ -445,18 +445,18 @@ export const effectMethods = {
       case 'delay': s.delayed.push({ at: st.at, your: st.your, made: `${s.turn}/${s.step}`, controller: you, source: ctx.self, name: ctx.src?.name || this.name(ctx.self), ch: ctx.src, ability: { text: `At the beginning of the next ${st.at === 'end' ? 'end step' : 'upkeep'}, ${st.text}`, effect: { targets: [], steps: st.steps } }, ctx: { ...ctx, targets: ctx.targets } }); return;
       case 'if': if (this.cond(st.cond, ctx)) yield* this.steps(st.steps, ctx); return;
       case 'may': {
-        if (yield* this.yes(you, st.text + '?', { source: ctx.self, cards: ctx.it })) { ctx.did = undefined; yield* this.steps(st.steps, ctx); if (ctx.did !== false) yield* this.steps(st.then, ctx); } else if (st.otherwise) yield* this.steps(st.otherwise, ctx); return;
+        if (yield* this.yes(you, st.text + '?', { source: ctx.self, cards: ctx.it, step: st, ctx })) { ctx.did = undefined; yield* this.steps(st.steps, ctx); if (ctx.did !== false) yield* this.steps(st.then, ctx); } else if (st.otherwise) yield* this.steps(st.otherwise, ctx); return;
       }
-      case 'mayPay': if (yield* this.mayPayMana(you, st.cost, `Pay ${st.cost}?`, ctx)) yield* this.steps(st.then, ctx); else if (st.otherwise) yield* this.steps(st.otherwise, ctx); return;
+      case 'mayPay': if (yield* this.mayPayMana(you, st.cost, `Pay ${st.cost}?`, ctx, st)) yield* this.steps(st.then, ctx); else if (st.otherwise) yield* this.steps(st.otherwise, ctx); return;
       default: throw new Error('No code for step ' + st.do);
     }
   },
   sized(def, x) { return def.power === 'X' || def.toughness === 'X' ? { ...def, power: def.power === 'X' ? x : def.power, toughness: def.toughness === 'X' ? x : def.toughness } : def; },
   anyAttack(p) { const a = [...this.field().values()].find(c => c.controller === p && c.attacking); return a ? this.obj(a.id).attacking : null; },
   lkiDef() { return null; },
-  *mayPayMana(p, cost, title, ctx) {
+  *mayPayMana(p, cost, title, ctx, step) {
     if (!this.canPay(p, readCost(cost, ctx?.x ?? 0))) return false;
-    if (!(yield* this.yes(p, title))) return false;
+    if (!(yield* this.yes(p, title, step ? { step, ctx } : {}))) return false;
     return yield* this.payMana(p, readCost(cost, ctx?.x ?? 0), title);
   },
   *counterIt(id) {

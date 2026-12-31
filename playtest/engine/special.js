@@ -146,7 +146,7 @@ export const specialMethods = {
       case 'gainAbility': { const ids = this.objsOf(st.what, ctx).filter(i => this.obj(i).zone === 'battlefield'); if (ids.length) this.addFx(you, ctx.self, ids, st.mods, st.eot ? 'eot' : null); return; }
       case 'unlessPay': {
         const c = st.cost, need = c.mana ? readCost(c.mana, 0) : null, can = (!need || this.canPay(you, need)) && !this.whyNotPayOther(you, ctx.self, c) && (typeof c.life !== 'number' || me.life >= c.life);
-        if (can && (yield* this.yes(you, `${st.text}?`, { source: ctx.self }))) { if ((!need || (yield* this.payMana(you, need, st.text))) && (yield* this.payOther(you, ctx.self, c, {}))) return; }
+        if (can && (yield* this.yes(you, `${st.text}?`, { source: ctx.self, step: st, ctx }))) { if ((!need || (yield* this.payMana(you, need, st.text))) && (yield* this.payOther(you, ctx.self, c, {}))) return; }
         return yield* this.steps(st.steps, ctx);
       }
     }
