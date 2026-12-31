@@ -24,6 +24,7 @@ export const manualMethods = {
         else { const map = yield* this.moveAll(ids.map(id => ({ id, to: m.to, where, controller: m.controller ?? (m.to === 'battlefield' ? this.obj(id).controller : undefined), tapped: m.tapped, faceDown: m.faceDown, silent: true }))); Object.values(map).forEach(place); }
         this.dirty(); return;
       }
+      case 'ready': { const ids = [].concat(m.id).map(Number); ids.forEach(onField); ids.forEach(i => { this.obj(i).since = -1; }); this.dirty(); if (!m.quiet) say(`${ids.map(i => this.name(i)).join(', ')} counts as here since last turn.`); return; }
       case 'tap': case 'untap': { const ids = [].concat(m.id).map(Number); ids.forEach(onField); if (m.quiet) { ids.forEach(i => { this.obj(i).tapped = m.op === 'tap'; }); this.dirty(); } else m.op === 'tap' ? this.tapAll(ids) : this.untapAll(ids); say(`${by} ${m.op}s ${ids.map(i => this.name(i)).join(', ')}.`); return; }
       case 'counters': {
         const n = Math.trunc(+m.n) || 0, kind = String(m.kind || '+1/+1').toLowerCase().slice(0, 30);

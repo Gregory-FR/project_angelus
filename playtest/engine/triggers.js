@@ -165,7 +165,7 @@ export const triggerMethods = {
     for (const p of this.order()) {
       let mine = batch.filter(t => t.controller === p); if (!mine.length) continue;
       if (mine.length > 1) {
-        const same = mine.every(t => t.ability.text === mine[0].ability.text && t.name === mine[0].name && !t.ability.effect?.targets.length && String(t.ctx.it) === String(mine[0].ctx.it));
+        const same = mine.every(t => t.ability.text === mine[0].ability.text && t.name === mine[0].name && !t.ability.effect?.targets.length && (String(t.ctx.it) === String(mine[0].ctx.it) || !/\b(it|its|that|them|they|their|those)\b/i.test(t.ability.text.slice(t.ability.text.indexOf(',') + 1)))); // the same thing several times: the order can't matter
         if (!same) {
           const pick = yield* this.choose(p, 'orderTriggers', `${mine.length} abilities triggered. Choose the order: the first you pick resolves first.`, mine.map((t, i) => ({ key: 't' + i, id: t.source, label: t.name, text: t.ability.text, cause: t.cause, extra: t.extra })), { min: mine.length, max: mine.length, ordered: true, batch: this.triggerBatch });
           mine = pick.map(k => mine[+k.slice(1)]).reverse(); // the last one put on resolves first
