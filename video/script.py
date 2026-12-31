@@ -11,7 +11,7 @@ HELP = """# Edit the third column, then make a test video. A line starting with 
 #   row                            next to its neighbours that also say row
 #   art                            only the picture         tilt          a little crooked
 #   text "Best card here"          words under the card (or alone, if the card column is empty)
-#   bar text "Ben loses 2"         a grey bar from the side with the card's picture; names of players get their colour. bar x2: it happened twice
+#   bar text "Ben loses 2"         a grey bar from the side with the card's picture; names of players get their colour. bar x4 over 3s: it happened four times, and the number counts up in 3 seconds. bar top left, bar bottom right: where it comes from
 # For a game, set 'frame:' (full, wide, margin) and 'players: Ana gold, Ben red, ...' above. Then a line with 'life' as the card changes life totals:
 #   0:12 | life | Ben -2, Ana +2   or the new total: Ben 18
 # A ? before a card means I'm not sure I heard it right. Fix the name, or take the ? away.
@@ -44,7 +44,7 @@ def directions(text):
         m = re.search(r"(?<!\S)" + pattern + r"(?!\S)", s)
         if m: f(m); s = s[:m.start()] + " " + s[m.end():]
     take(r"at\s+(\d+)\s*%\s+(\d+)\s*%", lambda m: d.update(at=(int(m[1]) / 100, int(m[2]) / 100), exact=True)); take(r"size\s+(\d+)\s*%", lambda m: d.update(size=max(3, min(150, int(m[1]))) / 100)); take(r"for\s+([\d.]+)\s*(?:s|sec|seconds?)?", lambda m: d.update(long=float(m[1])))
-    take(r"until\s+next", lambda m: d.update(until="next")); take(r"until\s+([\d:.]+)", lambda m: d.update(until=seconds(m[1]))); take(r"early(?:\s+([\d.]+)\s*s?)?", lambda m: d.update(shift=-float(m[1] or .5))); take(r"late(?:\s+([\d.]+)\s*s?)?", lambda m: d.update(shift=float(m[1] or .5))); take(r"x\s*(\d+)", lambda m: d.update(copies=min(60, int(m[1]))))
+    take(r"until\s+next", lambda m: d.update(until="next")); take(r"until\s+([\d:.]+)", lambda m: d.update(until=seconds(m[1]))); take(r"early(?:\s+([\d.]+)\s*s?)?", lambda m: d.update(shift=-float(m[1] or .5))); take(r"late(?:\s+([\d.]+)\s*s?)?", lambda m: d.update(shift=float(m[1] or .5))); take(r"over\s+([\d.]+)\s*s?", lambda m: d.update(over=float(m[1]))); take(r"x\s*(\d+)", lambda m: d.update(copies=min(60, int(m[1]))))
     where = []
     for w in s.split():
         if w in ("skip", "show", "row", "art", "tilt", "bar"): d[w] = True
