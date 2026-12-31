@@ -38,3 +38,8 @@ test('a creature far too dear for these lands was put there, not cast', () => { 
 test('a creature cast in answer to a spell is there before the spell does its thing', () => {
   const L = [c('Mountain', 0), c('Swamp', 1), c('Forest', 2)], orc = c('Orcish Bowmasters', 1), army = c('Orc Army Token', 1, { token: true, types: ['creature'], subtypes: ['Orc', 'Army'], pt: [0, 0], counters: undefined }), r = spot(pic(L, [40, 40, 40], { blurry: true }), pic([...L, orc, army], [33, 40, 32], { blurry: true, played: [{ name: 'Wheel of Fortune', who: 0 }] }), find); assert.equal(r.triggers[0]?.name, 'Orcish Bowmasters'); assert.equal(r.triggers[0].times, 15);
 });
+test('a film that only says "this attacks": at a table of four, whoever lost life was attacked', async () => {
+  const { execFileSync } = await import('node:child_process'), { mkdtempSync, writeFileSync, rmSync } = await import('node:fs'), { tmpdir } = await import('node:os'), { join } = await import('node:path'), dir = mkdtempSync(join(tmpdir(), 'film-')), f = (t, life, more = {}) => ({ t, life, graves: [[], [], [], []], cards: [{ id: 1, name: 'Vampire Nighthawk', who: 0, ...more }, { id: 2, name: 'Plains', who: 1 }, { id: 3, name: 'Swamp', who: 2 }] });
+  writeFileSync(join(dir, 'a.json'), JSON.stringify({ players: ['Ana', 'Ben', 'Cal', 'Dee'], frames: [f(0, [20, 20, 20, 20]), f(2, [20, 20, 20, 20], { attacking: true, tapped: true }), f(4, [22, 20, 18, 20], { tapped: true })] }));
+  const out = execFileSync('node', ['spot/film.mjs', join(dir, 'a.json'), '--why'], { encoding: 'utf8', cwd: new URL('..', import.meta.url) }); rmSync(dir, { recursive: true }); assert.match(out, /hit Vampire Nighthawk/);
+});

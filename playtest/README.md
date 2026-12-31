@@ -25,3 +25,10 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 - **Spotting triggers from pictures** (`spot/`): give it the table before and after, and it works out which abilities went off in between. On 60 random games it had never
   seen: with only what a camera sees (cards, tapped or not, life totals) it finds 75% of the triggers, and 94% of what it says is right. Knowing the step, graveyards and
   counters: 84% and 92%. Measure with `node spot/measure.mjs 60 100 --camera`. It doesn't read pictures itself; that is the card recogniser's job.
+
+## Four players
+
+- **Commander table** on the start screen seats four ready Commander decks (Giada, Edgar, Krenko, Tivit). `node tools/pod.mjs 4` plays whole games with them.
+- `engine/many.js` holds the wordings that matter at a bigger table: votes, tempting offers, joining forces, one target for each opponent, melee, myriad-like tokens, undaunted, the monarch, eminence, partner with. `tests/four.test.mjs` has the examples.
+- On a phone, a row of tabs shows the other players, their life, who has something to pick, and who is being attacked.
+- Not done, so it says "by hand": assist, the initiative and its dungeon, and votes with a rule of their own (secret votes, votes for a player).

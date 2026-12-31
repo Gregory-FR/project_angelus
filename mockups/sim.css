@@ -6,3 +6,4 @@ h1,h2,h3,.n{font-family:Grenze,serif;font-weight:700;line-height:1}
 .plate{height:44px;background:#164f5a;display:flex;align-items:center;gap:16px;padding:0 18px;font-weight:700}.plate .n{font-size:32px}.plate span:last-child{margin-left:auto;font-weight:500;color:#a9c9c9}
 .row{display:flex;gap:16px;justify-content:center}
 .bar{position:absolute;left:0;right:0;bottom:0;height:64px;background:#ffd34f;color:#2b2205;display:flex;align-items:center;gap:10px;padding:0 20px;font-weight:700;font-size:20px}.bar p{flex:1}.bt{background:#2b2205;color:#fff;border-radius:6px;padding:9px 20px;font-size:17px}.bt.l{background:#fff8;color:#2b2205}
+.foes{display:flex;gap:4px}.foes section{flex:1;min-width:0;background:#0b323b}.foes .plate{padding:0 12px;gap:10px}.foes .plate span:last-child{font-size:14px;white-space:nowrap}.foes .row{gap:10px;padding:12px 6px 4px}.foes .row:last-child{padding-bottom:16px}.foes .pt{font-size:14px;padding:0 4px}
