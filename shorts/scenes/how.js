@@ -1,8 +1,24 @@
-// "How it works": the owner's graphic with a camera gliding over it, and above it the same step played out with cards.
-import { clamp, smooth, out, back, lerp, ramp, during, el } from '../kit.js';
+// "How it works": our own overview with a camera gliding over it, and above it the same step played out with cards.
+import { clamp, smooth, out, back, lerp, ramp, during, el } from '../../studio/kit.js';
 const IW = 1926, IH = 1252, TOP = 706, H = 702;               // the graphic, and the window it is seen through (1080 x 702, same shape)
 const CW = 308, CH = 430, CY = 140, RX = 60, SX = 420;        // cards: Ratadrabik's place and Boromir's place
 const GX = 825, GY = 196, GW = 160, MID = 905;                // graveyard, and the middle of the right column
+/** Our own overview: what you need, the steps, what you get. In the graphic's own pixels. */
+function drawn(map) {
+  const line = (x, y, text, size = 38, more = '') => el(map, `position:absolute;left:${x}px;top:${y - size * .75}px;white-space:nowrap;font:700 ${size}px/1.5 Text;color:#f1eee6;${more}`, text);
+  const dot = (x, y, text) => el(map, `position:absolute;left:${x - 25}px;top:${y - 25}px;width:50px;height:50px;border-radius:50%;background:var(--gold);color:#1d1808;text-align:center;font:800 34px/49px Text;font-variant-numeric:lining-nums`, text);
+  const head = (x, text, sub) => { line(x, 78, text, 74, 'font-family:Title;color:var(--gold)'); line(x, 148, sub, 34, 'color:#a9adb8'); };
+  const wire = (x, a, b) => el(map, `position:absolute;left:${x - 2}px;top:${a}px;width:4px;height:${b - a}px;background:#6b6652`);
+  for (const [x, w] of [[14, 598], [664, 598], [1314, 598]]) el(map, `position:absolute;left:${x}px;top:14px;width:${w}px;height:${IH - 28}px;border-radius:26px;background:#23262d;border:2px solid #3c404a`);
+  head(66, 'You need', 'On the battlefield'); head(716, 'Steps', 'How it goes round'); head(1366, 'You get', 'As often as you like');
+  dot(90, 301, '✓'); line(130, 277, 'Ratadrabik of Urborg and'); line(130, 336, 'Boromir on the battlefield.');
+  wire(741, 257, 1155); dot(741, 257, 1); line(780, 232, 'Sacrifice Boromir to his'); line(780, 291, 'own ability.');
+  dot(741, 526, 2); ['A legendary creature died,', 'so Ratadrabik triggers and', 'makes a token that’s a copy', 'of Boromir. It’s a 2/2 Zombie', 'as well, but it isn’t', 'legendary.'].forEach((l, i) => line(780, 382 + i * 59.4, l));
+  dot(741, 915, 3); ['Boromir’s ability resolves.', 'The Ring tempts you: choose', 'the new Boromir as your', 'Ring-bearer. A Ring-bearer', 'is legendary, so he can', 'come back again.'].forEach((l, i) => line(780, 771 + i * 59.4, l));
+  dot(741, 1155, 4); line(780, 1158, 'Repeat.');
+  wire(1391, 272, 576); [[272, 'Creatures dying'], [364, 'Creatures entering'], [455, 'Creatures leaving'], [576, 'Creatures sacrificed']].forEach(([y, l]) => { dot(1391, y, '∞'); line(1432, y + 3, l); });
+}
+
 export default ctx => {
   const S = ctx.start, W = ctx.word, from = S('how'), to = S('win');
   // [when, zoom, left, top (in the graphic's own pixels), lit part x, y, w, h]
@@ -35,7 +51,7 @@ export default ctx => {
       // the graphic
       e.win = el(e.all, `position:absolute;left:0;top:${TOP}px;width:1080px;height:${H}px;overflow:hidden;background:#353a45;box-shadow:0 0 0 3px #4a5060`);
       e.map = el(e.win, `position:absolute;left:0;top:0;width:${IW}px;height:${IH}px;transform-origin:0 0`);
-      el(e.map, `position:absolute;left:0;top:0;width:${IW}px;height:${IH}px`, '', 'img').src = ctx.picture('how-it-works.png');
+      drawn(e.map);
       e.lit = el(e.map, 'position:absolute;left:0;top:0;border-radius:16px;box-shadow:0 0 0 3px #e9b949,0 0 0 3000px rgba(18,19,25,.66)');
       // the play above it
       e.title = el(e.all, 'position:absolute;left:0;width:1080px;top:330px;text-align:center;font:150px/1 Title;color:var(--gold)', 'How it works');

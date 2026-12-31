@@ -18,6 +18,8 @@ HELP = """# Edit the third column, then make a test video. A line starting with 
 #   0:40 | zoom | 1.4 bottom left for 5s      1.4 times as big; the place works as for cards. Life totals, cards and bars stay as they are.
 # Point at a player with 'look' as the card: everything else gets a little darker.
 #   0:14 | look | Ben for 2s
+# Another film over this one, such as a combo made with studio/, with 'clip' as the card. pause: the game stands still meanwhile, and all later times move along by themselves.
+#   0:21 | clip | ../combo.mov pause
 # A ? before a card means I'm not sure I heard it right. Fix the name, or take the ? away.
 # You can add lines yourself, move times, and use pictures of your own from stock/own by their file name.
 """
@@ -97,6 +99,13 @@ def look(text, who):
     return tuple(names.index(x) for x in l), max(.8, float(m[2] or 2.5))
 
 
+def clip(text, folder):
+    """'../combo.mov pause' -> (the file, does the game wait)"""
+    m = re.fullmatch(r'\s*["“]?(.+?)["”]?(\s+pause)?\s*', text, re.I); f = os.path.normpath(os.path.join(folder, m[1])) if m else ""
+    if not os.path.isfile(f): raise Mistake(f'There is no film "{m[1] if m else text}". Write it like: clip | combo.mov pause')
+    return f, bool(m[2])
+
+
 def own_art(name):
     """A picture of your own, by its file name without the ending."""
     folder = os.path.join(HERE, "stock", "own")
@@ -121,6 +130,7 @@ def read(path, strict=True):
             if name.lower() == "life" and "life" not in head.get("own cards", ""): cues.append({"line": n, "time": seconds(p[0]), "card": "life", "unsure": False, "do": {"life": changes(p[2], players(head))}, "words": p[2], "heard": p[3]}); continue
             if name.lower() == "zoom": cues.append({"line": n, "time": seconds(p[0]), "card": "zoom", "unsure": False, "do": {"zoom": zoom(p[2])}, "words": p[2], "heard": p[3]}); continue
             if name.lower() == "look": cues.append({"line": n, "time": seconds(p[0]), "card": "look", "unsure": False, "do": {"look": look(p[2], players(head))}, "words": p[2], "heard": p[3]}); continue
+            if name.lower() == "clip": cues.append({"line": n, "time": seconds(p[0]), "card": "clip", "unsure": False, "do": {"clip": clip(p[2], folder)}, "words": p[2], "heard": p[3]}); continue
             unsure = name.startswith("?"); name = name.lstrip("? ").strip(); d = directions(p[2] or "show")
             if not d.get("skip"):
                 if not name and "text" not in d: raise Mistake("There is no card and no text on this line.")
@@ -141,7 +151,7 @@ def read(path, strict=True):
 
 def fingerprint(s):
     """Changes when anything on the screen would change, so that what gets approved is what was seen."""
-    h = {k: v for k, v in s["head"].items() if k not in ("approved", "deck", "heard by")}; return hashlib.sha256(repr((sorted(h.items()), [(c["time"], c["card"], sorted(c["do"].items(), key=str)) for c in s["cues"] if not c["do"].get("skip")])).encode()).hexdigest()[:16]
+    h = {k: v for k, v in s["head"].items() if k not in ("approved", "deck", "heard by")}; clips = [(os.path.getsize(c["do"]["clip"][0]), int(os.path.getmtime(c["do"]["clip"][0]))) for c in s["cues"] if c["do"].get("clip")]; h.update({"clips": str(clips)} if clips else {}); return hashlib.sha256(repr((sorted(h.items()), [(c["time"], c["card"], sorted(c["do"].items(), key=str)) for c in s["cues"] if not c["do"].get("skip")])).encode()).hexdigest()[:16]
 
 
 def line(time, card, do, heard, unsure=False, others=()):

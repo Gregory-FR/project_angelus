@@ -1,12 +1,12 @@
 // How it ends the game: Zulaport Cutthroat arrives, is read out, drains three opponents from 40 to 0, and the goodbye.
-import { clamp, smooth, out, back, lerp, ramp, during, el } from '../kit.js';
+import { clamp, smooth, out, back, lerp, ramp, during, el } from '../../studio/kit.js';
+import { panel } from '../../studio/lives.js';
 
 const LIFE = 40, FOES = ['Player 2', 'Player 3', 'Player 4'], MEET = [540, 905];
 // Every word of the rules text on the card picture: x from, x to, y of its line.
 const WORDS = [[[65, 229], [241, 297], [312, 441], [456, 489], [502, 625]], [[67, 196], [209, 267], [281, 395], [409, 480], [494, 566]],
   [[67, 220], [233, 308], [326, 336], [355, 402], [417, 475], [486, 545], [558, 625]], [[70, 80], [98, 154]]].flatMap((l, i) => l.map(([a, b]) => [a, b, 659 + i * 36.7]));
 const rnd = n => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };   // the same "chance" every time
-const CUT = [[100, 0], [58, 0], [47, 17], [61, 33], [40, 50], [55, 68], [44, 84], [52, 100]].map(p => p[0] + '% ' + p[1] + '%');
 
 export default ctx => {
   const S = ctx.start('win'), add = ctx.word('win', 'Add'), zula = ctx.word('win', 'Zulaport'), read = ctx.start('z-text'), readEnd = ctx.end('z-text'),
@@ -24,21 +24,6 @@ export default ctx => {
   };
   const put = (e, [x, y, w, r, o], extra = 1) => { e.style.opacity = clamp(o); e.style.transform = `translate(${x - 372.5}px,${y - 520}px) rotate(${r}deg) scale(${w / 745 * extra})`; };
   const show = (e, o, tr = '') => { e.style.opacity = clamp(o); e.style.transform = tr; };
-
-  const panel = (root, x, y, w, h, name, mine) => {
-    const box = el(root, `position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px`);
-    const face = clip => {
-      const f = el(box, `position:absolute;inset:0;border-radius:26px;background:linear-gradient(#30333b,#22242a);border:3px solid ${mine ? 'var(--gold)' : '#4b4f5a'};text-align:center;overflow:hidden;${clip ? `clip-path:polygon(${clip})` : ''}`);
-      el(f, `position:absolute;left:0;right:0;top:${mine ? 16 : 14}px;font:800 ${mine ? 54 : 46}px/1.2 Text;color:${mine ? 'var(--gold)' : 'var(--ink)'}`, name);
-      const n = el(f, `position:absolute;left:0;right:0;top:${mine ? 70 : 62}px;font:${mine ? 210 : 150}px/1 Title;color:var(--ink)`, LIFE);
-      const bar = mine ? null : el(el(f, 'position:absolute;left:26px;right:26px;bottom:24px;height:16px;border-radius:8px;background:#15161a;overflow:hidden'), 'height:100%;border-radius:8px;background:var(--red);transform-origin:0 0');
-      const hit = el(f, `position:absolute;inset:0;background:${mine ? 'var(--green)' : 'var(--red)'};opacity:0`), grey = el(f, 'position:absolute;inset:0;background:#17181c;opacity:0');
-      return { f, n, bar, hit, grey };
-    };
-    const whole = face(), halves = mine ? [] : [face(['0% 0%', ...CUT.slice(1), '0% 100%'].join()), face([...CUT, '100% 100%'].join())];
-    const pop = el(box, `position:absolute;right:${mine ? 60 : -4}px;top:${mine ? 40 : -44}px;font:${mine ? 110 : 84}px/1 Title;color:${mine ? 'var(--green)' : 'var(--red)'};text-shadow:0 4px 14px #000`, mine ? '+1' : '−1');
-    return { box, whole, halves, pop, faces: [whole, ...halves] };
-  };
 
   return {
     from: S, to: end + 1,
@@ -60,8 +45,8 @@ export default ctx => {
       plus = el(root, big + 'top:190px;font:112px/1 Title;color:var(--gold)', 'Zulaport Cutthroat');
 
       table = el(root, 'position:absolute;inset:0');
-      foes = FOES.map((n, i) => panel(table, 50 + i * 330, 575, 320, 262, n));
-      you = panel(table, 190, 1060, 700, 310, 'You', true);
+      foes = FOES.map((n, i) => panel(table, { box: [50 + i * 330, 575, 320, 262], name: n, life: LIFE }));
+      you = panel(table, { box: [190, 1060, 700, 310], name: 'You', life: LIFE, mine: true });
       gameOver = el(root, big + 'top:868px;font:190px/1 Title;color:var(--gold)', 'Game over.');
       // One light from each loser per death; the three melt into one on the way, because you gain just 1.
       lights = Array.from({ length: LIFE * 3 }, () => el(root, 'position:absolute;left:-13px;top:-13px;width:26px;height:26px;border-radius:50%;background:#fff3cf;box-shadow:0 0 12px 5px #ffca55,0 0 34px 12px rgba(226,82,74,.7);visibility:hidden'));
@@ -99,15 +84,10 @@ export default ctx => {
         foes.forEach((f, i) => {
           const into = ramp(t, drain + .05 + i * .1, .5, back), jolt = gone ? 0 : beat * 7 * soft;
           show(f.box, Math.min(into * 1.5, leave), `translate(${Math.sin(since * 60 + i) * jolt}px,${(1 - into) * 120}px)`);
-          f.faces.forEach((c, j) => {
-            c.f.style.visibility = (j ? crack > 0 : !crack) ? 'inherit' : 'hidden'; c.n.textContent = LIFE - n; c.bar.style.transform = `scaleX(${1 - n / LIFE})`;
-            c.hit.style.opacity = gone ? .9 * Math.exp(-since * 5) : .4 * beat; c.n.style.color = gone ? '#8b8d95' : LIFE - n <= 10 ? 'var(--red)' : 'var(--ink)'; c.grey.style.opacity = .5 * crack;
-            if (j) c.f.style.transform = `translate(${(j > 1 ? 7 : -7) * crack}px,${(j > 1 ? 26 : 6) * crack}px) rotate(${(j > 1 ? 5 : -3) * crack}deg)`;
-          });
-          show(f.pop, n && !gone ? 1 - ramp(since, .2, .4) : 0, `translateY(${-24 * out(since / .5)}px)`);
+          f.draw({ life: LIFE - n, since, change: n ? -1 : 0, crack });
         });
         const into = ramp(t, drain + .35, .5, back); show(you.box, Math.min(into * 1.5, leave), `translateY(${(1 - into) * 120}px) scale(${1 + .025 * beat * soft + .05 * during(t, over, end, .4)})`);
-        you.whole.n.textContent = LIFE + n; you.whole.n.style.color = n ? 'var(--green)' : 'var(--ink)'; you.whole.hit.style.opacity = .22 * beat; show(you.pop, n && !gone ? 1 - ramp(since, .2, .4) : 0, `translateY(${-24 * out(since / .5)}px)`);
+        you.draw({ life: LIFE + n, since, change: n && !gone ? 1 : 0 }); if (gone) { you.whole.n.style.color = 'var(--green)'; you.whole.hit.style.opacity = .22 * beat; }
         const c = `Boromir died <span style="color:var(--gold)">${n}</span> time${n === 1 ? '' : 's'}`; if (count.innerHTML !== c) count.innerHTML = c;
         show(count, Math.min(ramp(t, first, .15), 1 - ramp(t, over - .05, .12)));
       } else show(count, 0);

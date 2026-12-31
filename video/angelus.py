@@ -61,6 +61,7 @@ def main(a):
             if o["card"] or o["text"]: print(f"{script.clock(o['from'])} to {script.clock(o['to'])}  {o['card'] or repr(o['text'])}: {o['move']}, {o['x']:.0%} across, {o['y']:.0%} down, {o['h']:.0%} high")
         for c in s["cues"]:
             if c["do"].get("life"): print(f"{script.clock(c['time'])}  life: {c['words']}")
+            if c["do"].get("clip"): print(f"{script.clock(c['time'])}  clip: {c['words']}")
             if c["do"].get("look"): print(f"{script.clock(c['time'])}  look: {c['words']}")
             if c["do"].get("zoom"): print(f"{script.clock(c['time'])}  zoom: {c['words']}")
             if c["do"].get("bar") and not c["do"].get("skip"): print(f"{script.clock(c['time'])}  bar: {c['card']} {c['do'].get('text', '')}")

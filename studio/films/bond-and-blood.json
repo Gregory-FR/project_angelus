@@ -1,0 +1,22 @@
+{
+  "title": "Sanguine Bond + Exquisite Blood",
+  "over": "Game over.", "hits": "one",
+  "size": [1920, 1080], "fps": 30, "clear": true,
+  "cards": {
+    "bond": {"name": "Sanguine Bond", "colour": "#ff8a7a"},
+    "blood": {"name": "Exquisite Blood", "colour": "#c9a2ff"}
+  },
+  "players": [{"name": "Cal", "life": 4, "colour": "#58b7f0"}, {"name": "Ana", "life": 7, "colour": "#f0b93a"}, {"name": "Ben", "life": 9, "colour": "#ff6a4d", "me": true}],
+  "lines": [
+    {"id": "intro", "text": "Hold on. Ben has a combo.", "pause": 0.4},
+    {"id": "bond-name", "text": "Sanguine Bond.", "read": "bond", "name": true, "pause": 0.3},
+    {"id": "bond-text", "text": "Whenever you gain life, target opponent loses that much life.", "read": "bond", "pause": 0.45},
+    {"id": "blood-name", "text": "Exquisite Blood.", "read": "blood", "name": true, "pause": 0.3},
+    {"id": "blood-text", "text": "Whenever an opponent loses life, you gain that much life.", "read": "blood", "pause": 0.5},
+    {"id": "how", "text": "So Ben gains one life, and somebody loses one.", "pause": 0.3, "step": [{"card": "bond", "says": "Somebody loses 1", "at": "somebody"}]},
+    {"id": "how2", "text": "Somebody lost life, so Ben gains one.", "pause": 0.3, "step": [{"card": "blood", "says": "Ben gains 1", "at": "Ben"}]},
+    {"id": "again", "text": "And that starts it all over again.", "pause": 0.3, "round": true, "step": []},
+    {"id": "drain", "text": "First Cal, then Ana, all the way down to zero.", "pause": 0.35, "drain": "zero"},
+    {"id": "over", "text": "Game over.", "pause": 1.2}
+  ]
+}

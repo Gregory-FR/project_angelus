@@ -53,6 +53,16 @@ class Effects(Base):
     def test_look(self):
         s = script.read(self.put("players: Ben red, Cal blue, Ana gold, Dee green\n0:05 | look | Ben for 2s\n0:08 | look | dee and Ana\n")); self.assertEqual([c["do"]["look"] for c in s["cues"]], [((0,), 2), ((3, 2), 2.5)])
         for bad in ("", "Zed", "Ben Dee"): self.assertTrue(script.read(self.put(f"players: Ben red, Dee green\n0:05 | look | {bad}\n"), False)["mistakes"], bad)
+    def test_a_clip_makes_the_game_wait(self):
+        ff = lambda *c: subprocess.run(["ffmpeg", "-y", "-loglevel", "error", *c], check=True); d = self.t.name
+        ff("-f", "lavfi", "-i", "color=blue:s=320x180:r=15:d=4", "-f", "lavfi", "-i", "sine=300:d=4", "-c:v", "libx264", "-c:a", "aac", "-shortest", d + "/game.mp4"); ff("-f", "lavfi", "-i", "color=red:s=320x180:r=15:d=2", "-f", "lavfi", "-i", "sine=900:d=2", "-c:v", "libx264", "-c:a", "aac", d + "/combo.mp4")
+        with open(self.p, "w") as f: f.write("video: game.mp4\napproved: no\n0:01 | clip | combo.mp4 pause\n0:02 | | text \"later\" for 1s\n")
+        s = script.read(self.p); before = script.fingerprint(s); render.make(s, d + "/o.mp4", height=180, fps=15); self.assertAlmostEqual(render.probe(d + "/o.mp4")["long"], 6, delta=.15)
+        moved = render.spread(s, d, 15)["cues"]; self.assertEqual([round(c["time"], 1) for c in moved], [1.0, 4.0]); self.assertEqual(s["cues"][1]["time"], 2.0)
+        def colour(t): return subprocess.run(["ffmpeg", "-v", "error", "-ss", str(t), "-i", d + "/o.mp4", "-frames:v", "1", "-vf", "scale=1:1", "-f", "rawvideo", "-pix_fmt", "rgb24", "-"], capture_output=True).stdout
+        self.assertGreater(colour(2)[0], 180); self.assertGreater(colour(.5)[2], 180); self.assertGreater(colour(3.5)[2], 180)
+        ff("-f", "lavfi", "-i", "color=green:s=320x180:r=15:d=3", d + "/combo.mp4"); self.assertNotEqual(before, script.fingerprint(script.read(self.p)))  # another clip needs another approval
+        with self.assertRaises(script.Mistake): script.clip("nothing.mov", d)
     def test_the_director_looks_at_who_is_talked_about(self):
         sys.path.insert(0, os.path.join(os.path.dirname(script.HERE), "films")); import direct
         film = {"players": ["Ana", "Ben", "Cal"], "frames": [{"t": 0}, {"t": 9}], "lines": [{"from": 0, "to": 6, "text": "Ben has three creatures. That is a lot. I have no creatures."}, {"from": 8.7, "to": 10, "text": "Cal draws a card."}, {"from": 20, "to": 24, "text": "Nobody knows what happens."}]}

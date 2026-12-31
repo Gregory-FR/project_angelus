@@ -12,7 +12,7 @@ def again(speed, cuts=()):
     for l, a, b in cuts: W = T[l]["words"]; e = W[b][1] if b < len(W) else T[ids[ids.index(l) + 1]]["words"][0][1]; keep[int((W[a][1] - .02) * R):int((e - .02) * R)] = False
     with wave.open(d + "/a.wav", "wb") as o: o.setnchannels(1); o.setsampwidth(2); o.setframerate(R); o.writeframes(x[keep].tobytes())
     subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", d + "/a.wav", "-af", f"atempo={speed}", d + "/b.wav"], check=True)
-    subprocess.run([sys.executable, HERE + "/record.py", EP, d + "/b.wav", d + "/v.wav", d + "/t.json"], check=True, capture_output=True)
+    subprocess.run([sys.executable, HERE + "/../studio/record.py", EP, d + "/b.wav", d + "/v.wav", d + "/t.json"], check=True, capture_output=True)
     G = json.load(open(d + "/t.json")); at = np.cumsum(keep); wrong, off = [], []
     for l in ids:
         for i, (w, a, *_) in enumerate(T[l]["words"]):

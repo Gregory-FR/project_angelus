@@ -1,13 +1,15 @@
 <!doctype html><meta charset="utf-8"><style>
 @font-face{font-family:Title;src:url(fonts/Grenze-Bold.ttf)}@font-face{font-family:Text;font-weight:700;src:url(fonts/AlegreyaSans-Bold.ttf)}@font-face{font-family:Text;font-weight:800;src:url(fonts/AlegreyaSans-ExtraBold.ttf)}
 :root{--ink:#f4efe4;--gold:#e9b949;--bar:#25272d;--red:#e2524a;--green:#6fce7b;--bg:#14151a}
-*{box-sizing:border-box;margin:0}html,body{width:1080px;height:1920px;overflow:hidden;background:var(--bg);color:var(--ink);font:700 48px/1.2 Text}
+*{box-sizing:border-box;margin:0}html,body{overflow:hidden;color:var(--ink);font:700 48px/1.2 Text}
 #stage{position:absolute;inset:0;overflow:hidden}.scene{isolation:isolate;position:absolute;inset:0;overflow:hidden;visibility:hidden}
 </style><div id="stage"></div><script type="module">
 import * as kit from './kit.js';
-const q = new URLSearchParams(location.search), ep = await (await fetch('episodes/' + q.get('ep') + '.json')).json(), times = await (await fetch('out/times.json')).json();
-const ctx = kit.context(ep, times), scenes = [];
-for (const name of ['background', 'cards', 'ring', 'how', 'win', 'bar']) try { const s = (await import(`./scenes/${name}.js`)).default(ctx), root = document.createElement('div'); root.className = 'scene'; root.id = name; stage.append(root); await s.mount(root); scenes.push({ ...s, root, name }); } catch (e) { if (!/Failed to fetch/.test(e.message)) console.error(name, e.message, e.stack); }
+// The film's own file says what's in it; its scenes draw. Nothing moves by itself: seek(t) draws moment t.
+const q = new URLSearchParams(location.search), json = async f => (await fetch(f)).json(), ep = await json(q.get('film')), times = await json(q.get('times')), [W, H] = ep.size || [1920, 1080];
+document.documentElement.style.cssText = document.body.style.cssText = `width:${W}px;height:${H}px;background:${ep.clear ? 'transparent' : 'var(--bg)'}`;
+const base = new URL(q.get('film'), location), ctx = kit.context(ep, times, new URL(ep.pictures || '/studio/pictures/', base).href), scenes = [];
+for (const f of ep.scenes || ['/studio/scenes/combo.js']) { const url = new URL(f, base).href, s = await (await import(url)).default(ctx), name = f.split('/').at(-1).replace('.js', ''); for (const one of [s].flat()) { const root = document.createElement('div'); root.className = 'scene'; root.id = name; stage.append(root); await one.mount(root); scenes.push({ ...one, root }); } }
 await document.fonts.ready; await Promise.all([...document.images].map(i => i.decode().catch(() => console.error('picture', i.src))));
 window.seek = t => { for (const s of scenes) { const on = t >= s.from && t < s.to; s.root.style.visibility = on ? 'visible' : 'hidden'; if (on) s.draw(t); } };
 window.total = times.total; seek(+(q.get('t') || 0)); window.ready = true;

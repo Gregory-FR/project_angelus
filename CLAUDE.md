@@ -11,6 +11,11 @@ starting idea. Built so far:
 - `rulebook/`, a chat page that answers rules questions (see `rulebook/README.md`). It reads parts 1 to 11 and 13 of this
   guide, so rebuild and republish it after changing them, and keep the `## number.` headings.
 
+- `studio/`, the editing blocks (reading a card aloud with a marker, zoom, captions, life totals, sounds, voice), and `shorts/`, films made with them (see `studio/README.md`).
+
+**Build in blocks.** The owner's wish: anything good made for one video or tool (a zoom, a caption, a sound) becomes a generic block in `studio/` that every editing tool can use.
+Look there before writing something new, and keep only what is special about one episode in that episode's folder.
+
 **Claude also acts as the owner's rulebook on hand.** For a rules question: give the answer first, then the reason step by step, then the rule numbers.
 Quote the exact rule when there's an argument to settle. Say where the other player is half right. Finish with one sentence they can say at the table.
 

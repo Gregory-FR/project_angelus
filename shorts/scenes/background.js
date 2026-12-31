@@ -1,5 +1,5 @@
 // Dark, blurred, slowly drifting art of whichever card is being talked about.
-import { el, ramp } from '../kit.js';
+import { el, ramp } from '../../studio/kit.js';
 export default ctx => {
   const plan = [[-9, 'ratadrabik'], [ctx.word('names', 'Boromir') - .3, 'boromir'], [ctx.start('r-name') - .3, 'ratadrabik'], [ctx.start('b-name') - .4, 'boromir'],
     [ctx.start('s2') - .2, 'ratadrabik'], [ctx.start('s3') - .2, 'boromir'], [ctx.start('win') - .3, 'zulaport']];

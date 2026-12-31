@@ -53,3 +53,4 @@ didn't learn from. Tests: `python3 -m unittest discover -s video/tests`.
 - With `x4 over 2s`, the words count along with the number: "loses 1 life", "loses 2 life" and so on.
 - `sounds: yes` at the top of the script adds small sounds made by the tool itself (`effects.py`): a bell that climbs with every gain, a thump for a loss, a breath as a bar slides in.
   They follow how loud the voice is and step back while somebody talks.
+- `0:21 | clip | combo.mov pause` plays another film over this one, with its own sound. `pause`: the game stands still meanwhile. `studio/` makes such films, for example a combo that ends the game.

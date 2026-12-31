@@ -56,7 +56,7 @@ def art(name, crop=False):
 
 def plan(s, info):
     """Where and when every picture is, in fractions of the screen. One entry for each copy."""
-    show = [c for c in s["cues"] if not c["do"].get("skip") and not c["do"].get("life") and not c["do"].get("bar") and not c["do"].get("zoom") and not c["do"].get("look")]; W, H = size(s, info); out = []
+    show = [c for c in s["cues"] if not c["do"].get("skip") and not c["do"].get("life") and not c["do"].get("bar") and not c["do"].get("zoom") and not c["do"].get("look") and not c["do"].get("clip")]; W, H = size(s, info); out = []
     for c in show:
         d = {**s["usual"], **{k: v for k, v in c["do"].items() if k != "show"}}
         if "until" in c["do"] : d.pop("long", None)
@@ -157,9 +157,30 @@ def size(s, info):
     return (info["w"], info["h"]) if info["video"] else (1920, 1080)
 
 
+def spread(s, tmp, fps):
+    """Clips that make the game wait: the film with those pauses in it (a still picture, and silence), and the script with everything after them moved along."""
+    waits = [(c["time"], probe(c["do"]["clip"][0])["long"]) for c in s["cues"] if c["do"].get("clip") and c["do"]["clip"][1]]
+    if not waits: return s
+    src = s["head"]["video"]; info = probe(src); waits = [(min(t, info["long"] - .05), d) for t, d in waits]; edge = [0.0] + [t for t, _ in waits] + [info["long"]]; g, n = [], len(edge) - 1; v, a = info["video"], info["sound"]
+    if v: g.append(f"[0:v:0]fps={fps:.5g},split={n}" + "".join(f"[v{i}]" for i in range(n)))
+    if a: g.append(f"[0:a:0]aresample=48000,asplit={n}" + "".join(f"[a{i}]" for i in range(n)))
+    for i in range(n):
+        x, y = edge[i], edge[i + 1]; d = waits[i][1] if i < n - 1 else 0
+        if v: g.append(f"[v{i}]trim={x:.3f}:{y:.3f},setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration={d:.3f},trim=0:{y - x + d:.3f},setsar=1[w{i}]")
+        if a: g.append(f"[a{i}]atrim={x:.3f}:{y:.3f},asetpts=PTS-STARTPTS,afade=t=out:st={max(0, y - x - .04):.3f}:d=0.04,apad,atrim=0:{y - x + d:.3f}[b{i}]")
+    g.append("".join((f"[w{i}]" if v else "") + (f"[b{i}]" if a else "") for i in range(n)) + f"concat=n={n}:v={int(v)}:a={int(a)}" + ("[v]" if v else "") + ("[a]" if a else "")); f = os.path.join(tmp, "spread.mkv")
+    run(["-i", src, "-filter_complex", ";".join(g), *(["-map", "[v]", "-c:v", "libx264", "-preset", "ultrafast", "-crf", "12", "-pix_fmt", "yuv420p"] if v else []), *(["-map", "[a]", "-c:a", "pcm_s16le"] if a else []), f], "Making the game wait")
+    on = lambda t, itself=False: t + sum(d for w, d in waits if (w < t - 1e-6 if itself else w <= t + 1e-6)); cues = []
+    for c in s["cues"]:
+        do = dict(c["do"]); mine = bool(do.get("clip")); c = {**c, "time": on(c["time"], mine), "do": do}
+        if isinstance(do.get("until"), float): do["until"] = on(do["until"])
+        cues.append(c)
+    return {**s, "head": {**s["head"], "video": f}, "cues": cues}
+
+
 def make(s, out, height=None, fps=None, test=False):
     """Renders. height: how high the picture is (small for tests)."""
-    info = probe(s["head"]["video"]); W, H = size(s, info); k = (height or H) / H; W2, H2 = round(W * k / 2) * 2, round(H * k / 2) * 2; fps = fps or min(60, info.get("fps", 30)); framed, (FX, FY, FW, FH) = game(s, info, W2, H2); items = plan(s, info); src = s["head"]["video"]; stand = set()
+    hold = tempfile.TemporaryDirectory(); s = spread(s, hold.name, fps or min(60, probe(s["head"]["video"]).get("fps", 30))); info = probe(s["head"]["video"]); W, H = size(s, info); k = (height or H) / H; W2, H2 = round(W * k / 2) * 2, round(H * k / 2) * 2; fps = fps or min(60, info.get("fps", 30)); framed, (FX, FY, FW, FH) = game(s, info, W2, H2); items = plan(s, info); src = s["head"]["video"]; stand = set()
     args = ["-i", src]; g = []; bg = s["head"].get("background")
     keep = tempfile.TemporaryDirectory(); tmp = keep.name; looks = [c for c in s["cues"] if c["do"].get("look") and c["time"] < info["long"]] if info["video"] else []
     if info["video"]:
@@ -194,6 +215,11 @@ def make(s, out, height=None, fps=None, test=False):
         if mv == "slide": x += f"{'+' if o['x'] >= .5 else '-'}{(1 - o['x'] if o['x'] >= .5 else o['x']) * FW + o['w'] * FW / 2:.1f}*{ease}"
         if mv == "drop": y += f"-{(o['y'] + o['h'] / 2) * FH:.1f}*{ease}"
         g.append(f"[{last}][c{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:{en}[{lbl}]"); last = lbl
+    clips = [(c["time"], c["do"]["clip"][0]) for c in s["cues"] if c["do"].get("clip") and c["time"] < info["long"]]; heardin = []
+    for i, (a, f) in enumerate(clips):  # another film over everything
+        ci = probe(f); args += ["-i", f]; g.append(f"[{n}:v:0]fps={fps:.5g},scale={W2}:{H2}:force_original_aspect_ratio=decrease,format=rgba,setpts=PTS-STARTPTS+{a:.3f}/TB[k_{i}]"); g.append(f"[{last}][k_{i}]overlay=x=(W-w)/2:y=(H-h)/2:eof_action=pass:enable='between(t,{a:.3f},{a + ci['long']:.3f})'[k__{i}]"); last = f"k__{i}"
+        if ci["sound"]: heardin.append((n, a))
+        n += 1
     if test: fs = max(12, H2 // 22); g.append(f"[{last}]drawtext=text='TEST  %{{pts\\:hms}}':fontsize={fs}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=5:x=(w-text_w)/2:y=6[end]"); last = "end"
     tone = "0:a:0" if info["sound"] else None
     if s["head"].get("sounds", "").lower() == "yes":  # little sounds under the voice; they step back while somebody talks
@@ -203,6 +229,9 @@ def make(s, out, height=None, fps=None, test=False):
             wav = os.path.join(tmp, "fx.wav"); effects.track(heard, info["long"], wav, min(.6, max(.04, effects.level(s["head"]["video"]) * 2.4)) if tone else .3); args += ["-i", wav]
             if tone: g.append(f"[0:a:0]aresample=48000,asplit[va][vb];[{n}:a][vb]sidechaincompress=threshold=0.03:ratio=3:attack=15:release=250[fx];[va][fx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[snd]"); tone = "[snd]"
             else: tone = f"{n}:a:0"
+    if heardin:  # the clips' own voices and sounds
+        for i, (k, a) in enumerate(heardin): g.append(f"[{k}:a:0]aresample=48000,aformat=channel_layouts=stereo,adelay={round(a * 1000)}:all=1[ca{i}]")
+        g.append((f"{tone if tone.startswith('[') else f'[{tone}]'}aresample=48000,aformat=channel_layouts=stereo[base];" if tone else "") + ("[base]" if tone else "") + "".join(f"[ca{i}]" for i in range(len(heardin))) + f"amix=inputs={len(heardin) + bool(tone)}:duration=longest:normalize=0,alimiter=limit=0.95[whole]"); tone = "[whole]"
     gf = os.path.join(tmp, "graph.txt"); save(gf, ";\n".join(g)); os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); q = ["-preset", "ultrafast", "-crf", "33", "-c:a", "aac", "-b:a", "64k"] if test else ["-preset", "slow", "-crf", "17", "-c:a", "aac", "-b:a", "256k"]
     run([*args, "-filter_complex_script", gf, "-map", f"[{last}]", *(["-map", tone] if tone else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", *q, "-t", f"{info['long']:.3f}", "-movflags", "+faststart", out], "Making the video"); return items + [f for f in framed if f['move'] == 'bar'], sorted(stand)
 
@@ -210,9 +239,12 @@ def make(s, out, height=None, fps=None, test=False):
 def stills(s, video, out, most=24):
     """One picture with a small still for every cue, taken from the test video: the cheapest way to review."""
     seen = {}; info = probe(video)
-    for o in plan(s, probe(s["head"]["video"])): seen[o["line"]] = max(seen.get(o["line"], 0), min(o["from"] + .75, (o["from"] + o["to"]) / 2))
+    waits = [(c["time"], probe(c["do"]["clip"][0])["long"]) for c in s["cues"] if c["do"].get("clip") and c["do"]["clip"][1]]; on = lambda t: t + sum(d for w, d in waits if w <= t)
     for c in s["cues"]:
-        if (c["do"].get("bar") or c["do"].get("look")) and not c["do"].get("skip"): seen[c["line"]] = c["time"] + 1
+        if c["do"].get("clip"): d = probe(c["do"]["clip"][0])["long"]; seen.update({(c["line"], k): c["time"] + sum(x for w, x in waits if w < c["time"]) + d * k / 5 for k in (1, 2, 3, 4)})
+    for o in plan(s, probe(s["head"]["video"])): seen[o["line"]] = max(seen.get(o["line"], 0), on(min(o["from"] + .75, (o["from"] + o["to"]) / 2)))
+    for c in s["cues"]:
+        if (c["do"].get("bar") or c["do"].get("look")) and not c["do"].get("skip"): seen[c["line"]] = on(c["time"] + 1)
     ts = sorted(set(round(min(t, info["long"] - .1), 2) for t in seen.values()))[:most]
     if not ts: return 0
     cols = min(4, len(ts)) if info["w"] > info["h"] else min(8, len(ts)); args, g = [], []
