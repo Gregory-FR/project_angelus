@@ -47,6 +47,12 @@ class Effects(Base):
     def test_bells_climb_and_losses_thump(self):
         c = script.read(self.put("0:01 | life | Ana +1, Ben +1\n0:02 | life | Ana +1\n0:03 | life | Ben -4\n0:09 | life | Ana +1\n", HEAD + "players: Ana, Ben\n"))["cues"]
         self.assertEqual(effects.heard(c), [(1, "bell", 0), (2, "bell", 1), (3, "thump", 4), (9, "bell", 0)])
+    def test_zoom(self):
+        s = script.read(self.put("0:05 | zoom | 1.4 bottom left for 5s\n0:08 | zoom | 2\n")); self.assertEqual([c["do"]["zoom"] for c in s["cues"]], [(1.4, .2, .73, 5), (2, .5, .5, 4)]); f = render.camera(s, 25); self.assertIn("perspective", f); self.assertIn("between(on/25,5.000,8.000)", f); self.assertEqual(render.camera({"cues": []}, 25), "")
+        for bad in ("", "0.5", "1.3 pop", "9"): self.assertTrue(script.read(self.put(f"0:05 | zoom | {bad}\n"), False)["mistakes"], bad)
+    def test_the_director_zooms_in_on_a_held_up_spell_and_on_a_loser(self):
+        import sys; sys.path.insert(0, os.path.join(script.HERE, "..", "films")); import direct; f = lambda t, life, stack=(): {"t": t, "life": life, "stack": [{"id": 1, "card": True}] if stack else [], "cards": [{"who": 0}, {"who": 1}]}
+        z = direct.zooms({"players": ["Ana", "Ben"], "lines": [{"to": 40}], "frames": [f(0, [20, 5]), f(10, [20, 5], 1), f(14, [20, 5], 1), f(20, [20, -1])]}); self.assertEqual([round(t, 1) for t, w in z], [11.2, 19.2]); self.assertIn("50% 26%", z[1][1])
     def test_words_count_along(self): self.assertEqual([overlay.grow("Ana loses 4 life", i, 4) for i in (1, 2, 4)], ["Ana loses 1 life", "Ana loses 2 life", "Ana loses 4 life"]); self.assertEqual(overlay.grow("Ben makes 3 tokens", 1, 2), "Ben makes 3 tokens")
     def test_a_light_flies_only_where_the_bar_says(self):
         s = script.read(self.put('0:05 | Shock | bar top left text "Ana loses 2 life"\n0:05 | life | Ana -2, Ben -1\n', HEAD + "frame: full\nplayers: Ana gold 20, Ben red 20\n")); fly = [x for x in render.game(s, {"long": 20, "video": True}, 960, 540)[0] if x["move"] == "fly"]; self.assertEqual(len(fly), 1)
