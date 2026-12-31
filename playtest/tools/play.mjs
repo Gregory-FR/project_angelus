@@ -23,13 +23,13 @@ if (cmd === 'new') {
   s = new Session({ seed, format: players.some(p => p.commanders.length) ? 'commander' : 'constructed', players }, card);
 } else { const t = readFileSync(cmd === 'load' ? a[0] : file, 'utf8'); s = Session.load(t, card); meta.auto = JSON.parse(t).auto || []; }
 const g = () => s.game, r = rng(s.game.record.length + 1);
-const runAuto = () => { let n = 0; while (g().decision && meta.auto.includes(g().decision.player) && n++ < 3000) s.auto(r); };
-const line = c => { const o = g().obj(c.id), cs = Object.entries(o.counters).filter(e => e[1]).map(e => `${e[1]} ${e[0]}`).join(', '); return `[${c.id}] ${c.name}${c.power !== undefined ? ` ${c.power}/${c.toughness}` : ''}${o.damage ? ` (${o.damage} damage)` : ''}${o.tapped ? ' TAPPED' : ''}${c.sick ? ' sick' : ''}${cs ? ` {${cs}}` : ''}${o.attachedTo != null ? ` on ${g().name(o.attachedTo)}` : ''}${c.attacking ? ` ATTACKING ${g().name(o.attacking)}` : ''}${o.blocking?.length ? ` blocking ${o.blocking.map(b => g().name(b)).join()}` : ''}${[...c.keywords].length ? ' <' + [...c.keywords].join(', ') + '>' : ''}`; };
+const runAuto = () => { let n = 0; while (g().decision && meta.auto.includes(g().decision.by ?? g().decision.player) && n++ < 3000) s.auto(r); };
+const line = c => { const o = g().obj(c.id), cs = Object.entries(o.counters).filter(e => e[1]).map(e => `${e[1]} ${e[0]}`).join(', '); return `[${c.id}] ${g().nameFor(g().decision?.by ?? g().decision?.player, c.id)}${o.faceDown ? ' (face down)' : ''}${c.power !== undefined ? ` ${c.power}/${c.toughness}` : ''}${o.damage ? ` (${o.damage} damage)` : ''}${o.tapped ? ' TAPPED' : ''}${c.sick ? ' sick' : ''}${cs ? ` {${cs}}` : ''}${o.attachedTo != null ? ` on ${g().name(o.attachedTo)}` : ''}${c.attacking ? ` ATTACKING ${g().name(o.attacking)}` : ''}${o.blocking?.length ? ` blocking ${o.blocking.map(b => g().name(b)).join()}` : ''}${[...c.keywords].length ? ' <' + [...c.keywords].join(', ') + '>' : ''}`; };
 function show() {
   const G = g(), S = G.s, q = G.decision;
   console.log(`== Turn ${S.turn} (${S.players[S.active].name}), ${STEP_NAMES[S.step] || 'before the game'} ==`);
   for (const p of S.players) {
-    console.log(`${p.lost ? 'X ' : ''}${p.name}: ${p.life} life${p.poison ? `, ${p.poison} poison` : ''}, hand ${p.hand.length}, library ${p.library.length}, graveyard ${p.graveyard.length}${p.mana.length ? `, mana ${p.mana.join('')}` : ''}`);
+    console.log(`${p.lost ? 'X ' : ''}${p.name}: ${p.life} life${p.poison ? `, ${p.poison} poison` : ''}, hand ${p.hand.length}, library ${p.library.length}, graveyard ${p.graveyard.length}${p.mana.length ? `, mana ${p.mana.join('')}` : ''}${p.tied.length ? `, only for some things: ${p.tied.map(m => m.c).join('')}` : ''}`);
     const mine = [...G.field().values()].filter(c => c.controller === p.i), l = {}; for (const c of mine.filter(c => c.types.includes('land') && !c.types.includes('creature'))) { const k = c.name + (c.tapped ? ' (tapped)' : ''); (l[k] ||= []).push(c.id); }
     if (Object.keys(l).length) console.log('   lands: ' + Object.entries(l).map(([k, v]) => `${v.length} ${k}`).join(', ')); for (const c of mine) if (!c.types.includes('land') || c.types.includes('creature')) console.log('   ' + line(c));
     if (q?.player === p.i) { if (p.hand.length) console.log('   HAND: ' + p.hand.map(i => `[${i}] ${G.name(i)} ${G.obj(i).def.cost}`).join(' | ')); if (p.graveyard.length) console.log('   graveyard: ' + p.graveyard.map(i => G.name(i)).join(', ')); }
@@ -57,7 +57,7 @@ try {
     do { if (g().decision?.kind !== 'priority') break; s.answer({ do: 'pass' }); runAuto(); } while (!mine() && n++ < 200); }
   else if (cmd === 'to') { let n = 0; do { const d = g().decision; if (d?.kind !== 'priority') break; s.answer({ do: 'pass' }); runAuto(); } while (g().s.step !== a[0] && n++ < 200); }
   else if (cmd === 'cancel') s.answer({ cancel: true }); else if (cmd === 'done') s.answer({ done: true }); else if (cmd === 'auto') s.answer({ auto: true }); else if (cmd === 'hand') s.answer({ manual: JSON.parse(a.join(' ')) });
-  else if (cmd === 'undo') for (let i = 0; i < (+a[0] || 1); i++) do s.undo(); while (g().record.length && meta.auto.includes(g().decision?.player)); // back to your own last decision
+  else if (cmd === 'undo') for (let i = 0; i < (+a[0] || 1); i++) do s.undo(); while (g().record.length && meta.auto.includes(g().decision?.by ?? g().decision?.player)); // back to your own last decision
   if (cmd === 'why') console.log(g().whyNot(q.player, a[0]) || 'That is allowed.');
 } catch (e) { console.log('NOT ALLOWED: ' + e.message); }
 if (cmd !== 'undo') runAuto(); save();

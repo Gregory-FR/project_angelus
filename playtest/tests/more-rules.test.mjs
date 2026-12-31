@@ -1,8 +1,7 @@
 // Banding, split cards and Rooms, casting from other zones, mana with strings attached, another player's turn.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { table, lands, card } from './helper.mjs';
-import { makeDefs } from '../engine/oracle.js';
+import { table, lands } from './helper.mjs';
 import { autoAnswer } from '../engine/auto.js';
 const eq = assert.equal, L = lands, no = (t, a, re) => assert.throws(() => t.act(a), re), split = (t, m) => t.act({ split: Object.fromEntries(Object.entries(m).map(([k, v]) => [t.id(k), v])) });
 
@@ -106,7 +105,7 @@ test('Ancient Ziggurat pays for creature spells only', () => {
   const u = table([{ field: L(3, 'Ancient Ziggurat'), hand: ['Zoetic Cavern'] }, {}]).castAs('Zoetic Cavern', 'facedown').resolve(); eq(u.pt('Zoetic Cavern'), '2/2'); // a face-down spell is a creature spell
 });
 test('Tied mana in the pool is used where it fits, before free mana, and stays when it doesn\'t', () => {
-  const t = table([{ field: ["Mishra's Workshop", 'Mountain', 'Forest', 'Forest'], hand: ['Ornithopter', 'Sol Ring', 'Shock', 'Grizzly Bears'] }, {}]).use("Mishra's Workshop"); eq(t.g.player(0).tied.length, 3); eq(t.g.player(0).mana.length, 0); t.cast('Shock', ['p1']).resolve(); eq(t.g.player(0).tied.length, 3); t.cast('Sol Ring').resolve(); eq(t.g.player(0).tied.length, 2); assert.ok(!t.can(`cast:${t.id('Grizzly Bears')}`) || true); t.cast('Grizzly Bears'); eq(t.g.player(0).tied.length, 2); t.resolve(); t.pass(2); eq(t.g.player(0).tied.length, 0);
+  const t = table([{ field: ["Mishra's Workshop", 'Mountain', 'Forest', 'Forest'], hand: ['Ornithopter', 'Sol Ring', 'Shock', 'Grizzly Bears'] }, {}]).use("Mishra's Workshop"); eq(t.g.player(0).tied.length, 3); eq(t.g.player(0).mana.length, 0); t.cast('Shock', ['p1']).resolve(); eq(t.g.player(0).tied.length, 3); t.cast('Sol Ring').resolve(); eq(t.g.player(0).tied.length, 2); t.cast('Grizzly Bears'); eq(t.g.player(0).tied.length, 2); t.resolve(); t.pass(2); eq(t.g.player(0).tied.length, 0);
 });
 test('Mishra\'s Workshop doesn\'t pay for an ability, Eldrazi Temple does for the right ones', () => {
   const t = table([{ field: ["Mishra's Workshop", 'Icy Manipulator'] }, {}]); assert.ok(t.can(`act:${t.id('Icy Manipulator')}:0`) === false); const u = table([{ field: ['Eldrazi Temple'], hand: ['Endless One'] }, {}]); u.cast('Endless One', 2).resolve(); eq(u.pt('Endless One'), '2/2');
@@ -115,7 +114,10 @@ test('Cavern of Souls: the chosen type, and it can\'t be countered', () => {
   const t = table([{ field: ['Forest'], hand: ['Cavern of Souls', 'Llanowar Elves', 'Grizzly Bears'] }, { field: L(2, 'Island'), hand: ['Counterspell'] }]).play('Cavern of Souls').say('Elf'); eq(t.g.manaSources(0, null, { spell: t.ch('Llanowar Elves') }).find(s => s.key === t.id('Cavern of Souls')).options.length, 6); eq(t.g.manaSources(0, null, { spell: t.ch('Grizzly Bears') }).find(s => s.key === t.id('Cavern of Souls')).options.length, 1);
   t.act({ do: `act:${t.id('Cavern of Souls')}:2` }); t.act({ pick: [t.q.options.find(o => /G/.test(o.label)).key] }); t.cast('Llanowar Elves').pass(); t.cast('Counterspell').resolve(); assert.match(t.log(), /Llanowar Elves can't be countered/); eq(t.pt('Llanowar Elves'), '1/1');
 });
-test('Boseiju: any use, and an instant paid with it can\'t be countered', () => { const t = table([{ field: ['Boseiju, Who Shelters All', 'Mountain'], hand: ['Lightning Strike'] }, { field: L(2, 'Island'), hand: ['Counterspell'] }]); void t; eq(makeDefs(card('Boseiju, Who Shelters All'))[0].abilities.filter(a => a.unknown).length, 0); });
+test('Boseiju: any use, and an instant paid with it can\'t be countered', () => {
+  const run = by => { const t = table([{ field: ['Boseiju, Who Shelters All', ...L(2, 'Mountain')], hand: ['Lightning Strike'], life: 20 }, { field: L(2, 'Island'), hand: ['Counterspell'] }]); if (by) { t.use('Boseiju, Who Shelters All'); eq(t.life(0), 18); } else t.act({ manual: { op: 'mana', player: 0, mana: 'R' } }); t.cast('Lightning Strike', ['p1']).pass(); t.cast('Counterspell').resolve(); return t.life(1); };
+  eq(run(true), 17); eq(run(false), 20);
+});
 
 // ---------- another player's turn (722) ----------
 test('Mindslaver: its user makes every choice in the next turn, with the other player\'s cards, and it ends with the turn (722)', () => {

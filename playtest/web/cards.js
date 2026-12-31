@@ -17,11 +17,11 @@ export const tryPictures = id => new Promise(done => { const i = new Image(), t 
 const line = ch => [...ch.supertypes, ...ch.types.map(t => t[0].toUpperCase() + t.slice(1))].join(' ') + (ch.subtypes.length ? ' · ' + ch.subtypes.join(' ') : '');
 /** The inside of a card. ch: how it is now; def: what is printed; o: the object (counters, damage). */
 export function face(ch, def, o, big) {
-  if (!ch || o?.faceDown && !ch.name) return '<div class="in"></div>';
-  const img = picture(def, big ? 'large' : 'normal'), n = Object.entries(o?.counters || {}).filter(e => e[1] > 0), field = o?.zone === 'battlefield';
-  const text = def ? def.text.replaceAll('~', def.name) : '';
-  return `<div class="in"><div class="nm"><span>${esc(ch.name)}</span><span>${pips(def?.cost || '')}</span></div><div class="art">${shape(ch.types)}</div><div class="ty">${esc(line(ch))}</div><div class="tx">${pips(text)}</div></div>`
+  if (!ch) return '<div class="in"></div>';
+  const down = o?.faceDown, img = down && !big ? '' : picture(def, big ? 'large' : 'normal'), n = Object.entries(o?.counters || {}).filter(e => e[1] > 0), field = o?.zone === 'battlefield';
+  const text = def && (!down || big) ? def.text.replaceAll('~', def.name) : down && ch.keywords?.has('ward {2}') ? 'Ward {2}' : '', name = down ? def ? `Face down: ${def.name}` : 'Face down' : ch.name || 'Locked Room', was = down ? { power: 2, toughness: 2 } : def || ch;
+  return `<div class="in"><div class="nm"><span>${esc(name)}</span><span>${pips(down && !big ? '' : def?.cost || '')}</span></div><div class="art">${shape(ch.types)}</div><div class="ty">${esc(line(ch))}</div><div class="tx">${pips(text)}</div></div>`
     + (img ? `<img src="${img}" alt="" draggable="false" loading="lazy">` : '')
-    + (ch.power !== undefined && ch.types.includes('creature') ? `<span class="pt ${field && (ch.power > def.power || ch.toughness > def.toughness) ? 'up' : field && (ch.power < def.power || ch.toughness < def.toughness) ? 'down' : ''}">${ch.power}/${ch.toughness}</span>` : '')
+    + (ch.power !== undefined && ch.types.includes('creature') ? `<span class="pt ${field && (ch.power > was.power || ch.toughness > was.toughness) ? 'up' : field && (ch.power < was.power || ch.toughness < was.toughness) ? 'down' : ''}">${ch.power}/${ch.toughness}</span>` : '')
     + (n.length ? `<span class="ct">${n.map(([k, v]) => `<i>${v} ${esc(k)}</i>`).join('')}</span>` : '') + (o?.damage ? `<span class="dm">−${o.damage}</span>` : '') + (field && ch.sick ? '<span class="hz" title="Summoning sick">zz</span>' : '');
 }

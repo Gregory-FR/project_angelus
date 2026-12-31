@@ -1,6 +1,7 @@
 // Face-down cards (708), the other special actions (116.2), who may see what, and controlling another player's turn (722).
 import { readCost } from './mana.js';
 import { downDef } from './down.js';
+import { offDef, roomDef } from './oracle.js';
 const SPELL_ONLY = d => d.types.includes('instant') || d.types.includes('sorcery');
 const HOW = { foretell: { cost: () => ({ mana: '{2}' }), flag: 'foretold', rule: '702.143a' }, plot: { cost: a => a.plot, flag: 'plotted', rule: '702.170a' } };
 
@@ -16,6 +17,8 @@ export const faceDownMethods = {
     if (!o.faceDown) return true;
     return this.s.players.some(q => sees(q.i) && (o.zone === 'exile' ? !!o.lookers?.includes(q.i) : (this.ch(id)?.controller ?? o.controller) === q.i));
   },
+  /** The printed side a player may see: null for somebody else's face-down card; both halves of a split card or a Room. */
+  shown(p, id) { const o = this.obj(id); return !o || o.kind === 'ability' ? null : o.faceDown ? this.canLook(p, id) ? o.def : null : o.doors ? roomDef(o.roomDefs || o.defs, o.doors.map(() => true)) : offDef(o); },
   /** The name a player may know; the others hear "a face-down card". */
   nameFor(p, id) { const o = this.obj(id); return o?.faceDown && this.canLook(p, id) ? o.def.name : this.name(id); },
   /** Everything one player may know, and nothing else: what a page or a program playing for that player should be given. */
