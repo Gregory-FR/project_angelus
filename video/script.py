@@ -14,6 +14,8 @@ HELP = """# Edit the third column, then make a test video. A line starting with 
 #   bar text "Ben loses 2"         a grey bar from the side with the card's picture; names of players get their colour. bar x4 over 3s: it happened four times, and the number counts up in 3 seconds. bar top left, bar bottom right: where it comes from
 # For a game, set 'frame:' (full, wide, margin) and 'players: Ana gold, Ben red, ...' above. Then a line with 'life' as the card changes life totals:
 #   0:12 | life | Ben -2, Ana +2   or the new total: Ben 18
+# The camera moves closer with 'zoom' as the card:
+#   0:40 | zoom | 1.4 bottom left for 5s      1.4 times as big; the place works as for cards. Life totals, cards and bars stay as they are.
 # A ? before a card means I'm not sure I heard it right. Fix the name, or take the ? away.
 # You can add lines yourself, move times, and use pictures of your own from stock/own by their file name.
 """
@@ -77,6 +79,15 @@ def changes(text, who):
     return out
 
 
+def zoom(text):
+    """'1.3 bottom left for 5s' -> (how much, x, y, how long)"""
+    m = re.match(r"\s*([\d.]+)\s*x?\b(.*)", text); z = float(m[1]) if m and re.fullmatch(r"\d+(\.\d+)?", m[1]) else 0
+    if not 1 < z <= 4: raise Mistake('A zoom needs a number between 1 and 4 first, like: zoom | 1.3 left for 5s')
+    d = directions(m[2]); x, y = d.get("at", (.5, .5))
+    if set(d) - {"at", "exact", "long"}: raise Mistake("A zoom only takes a number, a place and how long.")
+    return z, x, y, max(.5, d.get("long", 4))
+
+
 def own_art(name):
     """A picture of your own, by its file name without the ending."""
     folder = os.path.join(HERE, "stock", "own")
@@ -99,6 +110,7 @@ def read(path, strict=True):
                 head[m[1].lower()] = re.sub(r"\s+#.*$", "", m[2]).strip(); continue
             p = [x.strip() for x in t.split("|")]; p += [""] * (4 - len(p)); name = p[1]
             if name.lower() == "life" and "life" not in head.get("own cards", ""): cues.append({"line": n, "time": seconds(p[0]), "card": "life", "unsure": False, "do": {"life": changes(p[2], players(head))}, "words": p[2], "heard": p[3]}); continue
+            if name.lower() == "zoom": cues.append({"line": n, "time": seconds(p[0]), "card": "zoom", "unsure": False, "do": {"zoom": zoom(p[2])}, "words": p[2], "heard": p[3]}); continue
             unsure = name.startswith("?"); name = name.lstrip("? ").strip(); d = directions(p[2] or "show")
             if not d.get("skip"):
                 if not name and "text" not in d: raise Mistake("There is no card and no text on this line.")

@@ -85,6 +85,25 @@ def lives(film):
     F = film["frames"]; P = film["players"]; return [(g["t"], ", ".join(f"{P[i]} {y - x:+d}" for i, (x, y) in enumerate(zip(f["life"], g["life"])) if x != y)) for f, g in zip(F, F[1:]) if f["life"] != g["life"]]
 
 
+PLACE = {2: [(50, 74), (50, 26)], 3: [(50, 76), (30, 24), (72, 24)], 4: [(25, 75), (25, 25), (74, 25), (74, 75)]}
+def zooms(film):
+    """Where the camera moves closer: at a spell that's held up while the voice talks, and at a player who is about to lose. (time, words)"""
+    F, out = film["frames"], []; seat = PLACE.get(len(film["players"])); end = film["lines"][-1]["to"] if film.get("lines") else F[-1]["t"] + 3
+    held = lambda f: any(s.get("card") for s in f["stack"][-1:])
+    for i, f in enumerate(F):
+        top = lambda f: f["stack"][-1]["id"] if f["stack"] else None; j = next((j for j in range(i + 1, len(F)) if top(F[j]) != top(f)), None); stay = (F[j]["t"] if j else end) - f["t"]
+        if held(f) and stay > 5 and not (i and top(F[i - 1]) == top(f)): out.append((f["t"] + 1.2, 1.45, 50, 46, min(stay - 1.4, 9)))  # its own card has just been shown
+        if i and seat:
+            for w, (x, y) in enumerate(zip(F[i - 1]["life"], f["life"])):
+                gone = lambda g: not any(c['who'] == w for c in g['cards'])
+                if x > 0 >= y or y > 0 and gone(f) and not gone(F[i - 1]): out.append((max(0, f["t"] - .8), 1.35, *seat[w], 3.2))
+    out.sort(); l = []
+    for z in out:
+        if l and z[0] < l[-1][0] + l[-1][4]: keep = z[0] - l[-1][0]; l[-1] = (*l[-1][:4], keep)
+        l.append(z)
+    return [(t, f"{k:g} at {x}% {y}% for {long:.1f}s") for t, k, x, y, long in l if long > 1.5]
+
+
 if __name__ == "__main__":
     film = json.loads(pathlib.Path(sys.argv[1]).read_text()); video, out = sys.argv[2:4]; deck = sorted({c["name"] for f in film["frames"] for c in f["cards"] if not c["token"]} | {s["name"] for f in film["frames"] for s in f["stack"]} | {g["name"] for f in film["frames"] for q in f["graves"] for g in q}); deck = [d for d in deck if cards.find(d) and cards.find(d) not in ("Forest", "Island", "Plains", "Swamp", "Mountain", "Wastes")]
     with tempfile.TemporaryDirectory() as d: wav = d + "/a.wav"; listen.audio(video, wav); who = "PocketSphinx"; heard = listen.sphinx(wav, deck)
@@ -104,6 +123,7 @@ if __name__ == "__main__":
             t = l["from"] + (l["to"] - l["from"]) * m.start() / len(l["text"])
             if name not in seen and not any(b[1] == name and abs(b[0] - t) < 5 for b in B): seen[name] = t; lines.append((t, f'{script.clock(t)} | {name} | pop right big for 3s | (from the story, not heard)'))
     for t, name, n, text, long, over, who in B: lines.append((t, f'{script.clock(t)} | {name} | bar {SEATS[len(film["players"])][who]}{f" x{n} over {over:.1f}s" if n > 1 else ""} text "{text}" for {long:.1f}s'))
+    for t, words in zooms(film): lines.append((t, f'{script.clock(t)} | zoom | {words}'))
     for t, text in lives(film): lines.append((t, f"{script.clock(t)} | life | {text}"))
     F0 = film["frames"][0]; players = ", ".join(f"{film['players'][i]} {COLOURS[i]} {F0['life'][i]}" for i in ([1, 2, 0, 3] if len(film["players"]) == 4 else [1, 2, 0] if len(film["players"]) == 3 else [1, 0]))
     pathlib.Path(out).write_text(f"video: {os.path.relpath(video, pathlib.Path(out).parent)}\nframe: full\nsounds: yes\nplayers: {players}\napproved: no\n\n" + "\n".join(l for _, l in sorted(lines, key=lambda x: x[0])) + "\n"); print(out, len(cues), "names heard,", len(B), "bars")

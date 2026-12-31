@@ -61,6 +61,7 @@ def main(a):
             if o["card"] or o["text"]: print(f"{script.clock(o['from'])} to {script.clock(o['to'])}  {o['card'] or repr(o['text'])}: {o['move']}, {o['x']:.0%} across, {o['y']:.0%} down, {o['h']:.0%} high")
         for c in s["cues"]:
             if c["do"].get("life"): print(f"{script.clock(c['time'])}  life: {c['words']}")
+            if c["do"].get("zoom"): print(f"{script.clock(c['time'])}  zoom: {c['words']}")
             if c["do"].get("bar") and not c["do"].get("skip"): print(f"{script.clock(c['time'])}  bar: {c['card']} {c['do'].get('text', '')}")
         q = [c for c in s["cues"] if c["unsure"] and not c["do"].get("skip")]; print(f"\nThe script is fine. {sum(1 for c in s['cues'] if not c['do'].get('skip'))} on the screen, {sum(1 for c in s['cues'] if c['do'].get('skip'))} skipped." + (f" Still with a question mark: {', '.join(c['card'] for c in q)}." if q else "")); return 0
     t = time.time(); mark = script.fingerprint(s)
