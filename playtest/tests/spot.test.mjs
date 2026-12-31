@@ -21,3 +21,17 @@ test('life totals that change a moment later belong to the same story', () => {
 test('a Wheel seen on the discard pile, and arrows shared out as the life totals say', () => {
   const cards = [{ name: 'Orcish Bowmasters', who: 1 }]; const r = spot({ cards, life: [9, 20, 9] }, { cards: [...cards, { name: 'Orc Army Token', who: 1, token: true, types: ['creature'], subtypes: ['Orc', 'Army'], pt: [0, 0] }], life: [2, 20, 2], played: [{ name: 'Wheel of Fortune', who: 0 }] }, find); assert.equal(said(r), 'Orcish Bowmasters x14'); assert.deepEqual(r.seen.life, [2, 20, 2]);
 });
+const c = (name, who = 0, more = {}) => ({ name, who, ...more }), pic = (cards, life, more = {}) => ({ cards, life, ...more }), told = l => l.flatMap(r => r.triggers.map(t => `${t.name} x${t.times}`));
+test('a Pact cast earlier wants its money in the next upkeep, and its player loses', () => {
+  const L = t => Array.from({ length: 3 }, () => c('Island', 0, { tapped: t })), b = c('Island', 1), r = row([pic([...L(false), b], [20, 20]), pic([...L(true), b], [20, 20], { fresh: [{ name: 'Pact of Negation', who: 0 }] }), pic([b], [20, 20])], find); assert.deepEqual(told(r), ['Pact of Negation x1']); assert.equal(r.at(-1).left, 0);
+});
+test('an attack that somebody answers still sets off its triggers', () => {
+  const at = t => ['Hellrider', 'Grizzly Bears'].map(n => c(n, 0, { tapped: t, attacking: t ? 1 : null })), r = spot(pic([...at(false), c('Plains', 1)], [20, 1]), pic([...at(true), c('Plains', 1)], [20, 1]), find); assert.deepEqual(told([r]), ['Hellrider x2']); assert.ok(r.story.some(t => t.answered));
+});
+test('creatures turned and pushed forward together are an attack', () => {
+  const at = t => ['Hellrider', 'Grizzly Bears'].map(n => c(n, 0, { tapped: t })), after = at(true), r = spot(pic([...at(false), c('Plains', 1), c('Swamp', 2)], [20, 20, 20], { blurry: true }), pic([...after, c('Plains', 1), c('Swamp', 2)], [20, 20, 18], { blurry: true, turned: after }), find); assert.deepEqual(told([r]), ['Hellrider x2']); assert.equal(r.story.find(t => t.do === 'attack').list[0].at, 2);
+});
+test('a card the camera missed for a moment did not come in again', () => {
+  const all = [c('Wall of Omens'), c('Plains'), c('Soul Warden', 1)], less = [c('Plains'), c('Soul Warden', 1)], f = l => pic(l, [20, 20], { blurry: true }); assert.deepEqual(told(row([f(all), f(less), f(less), f(all)], find)), []);
+});
+test('a creature far too dear for these lands was put there, not cast', () => { const r = spot(pic([c('Island')], [20, 20]), pic([c('Island'), c('Emrakul, the Aeons Torn')], [20, 20]), find); assert.deepEqual(told([r]), []); });

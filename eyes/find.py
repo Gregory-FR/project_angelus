@@ -259,9 +259,12 @@ def finish(lib, im, top, A, k, cards, owned, new):
     return cards
 
 
+def quad(h, shape): m = np.zeros(shape, "u1"); cv2.fillConvexPoly(m, cv2.perspectiveTransform(CORNERS[None], h["way"])[0].astype("i4"), 1); return m
+
+
 class Eye:
     """For a film with a camera that stands still: works out where the table is once, and after that only looks where something changed."""
-    def __init__(s, lib, least=6, corners=None): s.lib, s.least, s.M, s.cards, s.last, s.corners = lib, least, None, [], None, corners
+    def __init__(s, lib, least=6, corners=None): s.lib, s.least, s.M, s.cards, s.last, s.corners, s.held = lib, least, None, [], None, corners, []
     def plane(s, best, shape):
         """The way to a view from straight above. With the table's corners known, one card is enough: only the sizes are missing."""
         if s.corners is None: t = table(best, 1); return t[0][2] if t else None
@@ -299,7 +302,8 @@ class Eye:
                 elif f < .6: again.append((h, f)); only |= m * 255  # most of it is as it was: it's probably still there
                 else: only |= m * 255
             s.cards = keep
-            if not d.any(): return s.cards
+            if not d.any(): return s.cards + s.held
+            s.held = [h for h in s.held if d[quad(h, d.shape) > 0].mean() < .03]
             only = cv2.dilate(only, np.ones((n * 2 + 1, n * 2 + 1)))
         s.last = soft; hyp, top, k, A = second(s.lib, im, s.M, [], round(wide * 1.5), only); owned = np.zeros(top.shape[:2], "u1")
         for h in s.cards: cv2.fillConvexPoly(owned, cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].astype("i4"), 1)
@@ -308,7 +312,13 @@ class Eye:
         for h, f in again: a = A @ h["way"]; a = a / a[2, 2]; hyp.append({**{q: h[q] for q in ("card", "row", "way")}, "top": a, "points": round(min(14, 6 + h["points"]) * (1 - f)), "pieces": compare(s.lib.grey[h["row"]], cv2.warpPerspective(gg, np.linalg.inv(a), (W, H)), cv2.warpPerspective(ones, np.linalg.inv(a), (W, H)))})
         s.cards = s.cards + settle(hyp, top.shape, s.least, owned, .42)
         s.cards = finish(s.lib, im, top, A, k, s.cards, owned, s.cards)
-        return s.cards
+        for up in (1.45, 2.0):  # a card held up to the camera is bigger than those on the table
+            if s.held: break
+            hyp, top, k, A = second(s.lib, im, np.diag([1 / up, 1 / up, 1]) @ s.M, [], round(wide * 1.5 / up), only)
+            for h in settle([h for h in hyp if h["points"] >= 12], top.shape, 20, None, .42)[:2]:
+                if (h["pieces"] > .6).sum() >= .3 * (h["pieces"] > -1).sum(): h["held"] = True; s.held.append(h)
+        for h in s.held: m = quad(h, im.shape[:2]) > 0; s.cards = [c for c in s.cards if c["score"] > 60 or not m[tuple(int(v) for v in np.clip(cv2.perspectiveTransform(CORNERS[None], c["way"])[0].mean(0)[::-1], 0, np.array(m.shape) - 1))]]  # a guess made from a piece of it
+        return s.cards + s.held
 
 
 def draw(top, out, good=None):

@@ -20,6 +20,18 @@ All 56 triggers were found and none were made up.
 `chain/spoil.sh` turns a film into a bad webcam: tilted, blurred, dim, noisy, only 540 dots high. The worst level, on the four-goblins film: 132 cards named, 4 missed,
 all 21 triggers found. Dark lands still get lost there in other films.
 
+Six more films, made after everything above was built, were a fairer test. The first time through: 2 of 22 triggers found, 3 made up. What went wrong, and is better now:
+
+- a spell held up to the camera is bigger than a card on the table, so it was ignored. It's now looked for separately;
+- nobody tells a camera who attacks. Creatures that are turned and pushed forward together now count as an attack;
+- an attack still sets off its triggers when somebody answers with a Teferi's Protection;
+- a card that is missed for one moment didn't "come in" again;
+- a Pact cast on one turn is remembered until the next upkeep;
+- a big heap of tokens can't be counted from above, so its exact number no longer decides anything.
+
+After that: 17 of 22, none made up. That number is flattering, since these films are what it was improved on; the next new films will tell. Still missed: tokens hidden in a heap (Hellrider counts
+too few attackers), "return it at the end step", and "if you control twenty artifacts". `film.mjs --why` tells the story it believes in for each step.
+
 There are still no hands, sleeves with glare or moving cameras in these films. Real ones are harder.
 
 ## The first version of the script, by itself
