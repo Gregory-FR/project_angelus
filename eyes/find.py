@@ -30,6 +30,14 @@ def picture(r):
     return cv2.resize(cv2.imread(str(f)), (W, H), interpolation=cv2.INTER_AREA)
 
 
+GRID = [(x, y) for y in range(12, H - 46, 46) for x in range(12, W - 46, 46)]
+
+
+def patches(g, blur):
+    """Every piece of a card at half size, evened out so that light and colour casts don't matter: (pieces x dots, how clear each one is)"""
+    g = cv2.GaussianBlur(g, (0, 0), blur).astype("f4"); p = np.stack([cv2.resize(g[y:y + 46, x:x + 46], (23, 23), interpolation=cv2.INTER_AREA).ravel() for x, y in GRID]); p -= p.mean(1, keepdims=True); n = np.linalg.norm(p, axis=1, keepdims=True); return p / np.maximum(n, 1e-6), n[:, 0] / 23
+
+
 class Library:
     """The card pictures to look for. Every artwork of every card in the deck."""
     def __init__(s, names, most=40, extra=()):
@@ -41,10 +49,16 @@ class Library:
         s.names = [r[1].split(" // ")[0] for r in s.rows]; s.missing = sorted(want - set(count)); s.pics = [picture(r) for r in s.rows]; s.grey = [cv2.cvtColor(p, cv2.COLOR_BGR2GRAY) for p in s.pics]
         sift = cv2.SIFT_create(900, contrastThreshold=.015); P, D, O, A, Z = [], [], [], [], []
         for i, g in enumerate(s.grey):
-            for k in (1, .5):  # also as it looks from further away
+            for k in (1, .5, .28):  # also as it looks from further away
                 q = g if k == 1 else cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_AREA); kp, d = sift.detectAndCompute(q, None)
                 P += [(x.pt[0] / k, x.pt[1] / k) for x in kp]; A += [x.angle for x in kp]; Z += [x.size / k for x in kp]; D.append(root(d)); O += [i] * len(kp)
         s.P, s.A, s.Z, s.O, s.D = np.float32(P), np.float32(A), np.float32(Z), np.array(O), np.vstack(D); s.fl = cv2.FlannBasedMatcher(dict(algorithm=1, trees=6), dict(checks=128)); s.fl.add([s.D]); s.fl.train(); _, s.who = np.unique(s.names, return_inverse=True)
+
+    def judge(s, g, h, free):
+        """Which picture of all agrees best with what's visible here? (name, row, how many pieces), or None when it's not clear"""
+        if not hasattr(s, "bits"): q = [patches(g, 2) for g in s.grey]; s.bits = np.stack([a for a, _ in q]); s.clear = np.stack([b for _, b in q]) > 5
+        a, v = patches(cv2.warpPerspective(g, np.linalg.inv(h["top"]), (W, H), flags=cv2.INTER_AREA), 1); fit = np.einsum("rpd,pd->rp", s.bits, a) * s.clear * (v > 2)[None] * free[None]; good = np.clip(fit - .4, 0, None).sum(1); i = int(good.argmax()); now = max((good[r] for r in range(len(s.rows)) if s.names[r] == h["card"]), default=0)
+        return (s.names[i], i) if s.names[i] != h["card"] and good[i] > now * 1.15 + .3 else None
 
     def match(s, d, k=6, ratio=.85):
         """[(point in the photo, point in the library)]: close, and closer than the best match with any other card"""
@@ -140,8 +154,11 @@ def second(lib, im, M, found, most=5200, only=None):
     cs, sn = np.cos(turn), np.sin(turn); mid = lib.P[b] - [W / 2, H / 2]; ctr = P[a] - k * np.stack([cs * mid[:, 0] - sn * mid[:, 1], sn * mid[:, 0] + cs * mid[:, 1]], 1)  # where each pair says that the middle of the card is
     for i in np.unique(own):
         v = np.where(own == i)[0]; used = set(); near = (np.linalg.norm(ctr[v][:, None] - ctr[v][None], axis=2) < 45 * k + 6) & (np.abs((turn[v][:, None] - turn[v][None] + np.pi) % (2 * np.pi) - np.pi) < .22); cnt = near.sum(1)
-        for j in np.argsort(-cnt)[:12]:
-            if cnt[j] < 2 or j in used: continue
+        tried = 0
+        for j in np.argsort(-cnt):
+            if cnt[j] < 2 or tried == 14: break
+            if j in used: continue
+            tried += 1
             t = v[near[j]]; used |= set(np.where(near[j])[0]); S, inl = cv2.estimateAffinePartial2D(lib.P[b[t]], P[a[t]], method=cv2.RANSAC, ransacReprojThreshold=7 * k + 1.5)
             if S is None or not .86 < np.hypot(S[0, 0], S[1, 0]) / k < 1.16: continue
             n = len(np.unique(np.round(P[a[t[inl.ravel() > 0]]] / 3), axis=0))
@@ -238,6 +255,7 @@ class Eye:
         if x.min() <= 0: return None
         return np.diag([np.sqrt(x[0]), np.sqrt(x[1]), 1]) @ F
     def look(s, im):
+        cv2.setRNGSeed(1)
         soft = cv2.GaussianBlur(im, (0, 0), 1.5).astype("i2"); wide = max(im.shape)
         if s.M is None:
             g = cv2.createCLAHE(2.5, (12, 12)).apply(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)); best = []
@@ -273,6 +291,15 @@ class Eye:
             for h in new: h["way"] = back @ h["top"]
             s.cards += new
             if not new: break
+        # the doubtful ones once more, against every other picture. Cards that lie on top hide pieces of those below.
+        cover = np.zeros(top.shape[:2], "i4"); quads = [cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].astype("i4") for h in s.cards]
+        for i, q in enumerate(quads): m = np.zeros(cover.shape, "u1"); cv2.fillConvexPoly(m, q, 1); cover += m
+        for h in s.cards:
+            if h["points"] >= 25: continue
+            h["top"] = A @ h["way"]; h["top"] = h["top"] / h["top"][2, 2]; at = cv2.perspectiveTransform((np.float32(GRID) + 23)[None], h["top"])[0].astype(int); free = np.array([0 <= y < cover.shape[0] and 0 <= x < cover.shape[1] and cover[y, x] == 1 for x, y in at])
+            if free.sum() < 6: continue
+            better = s.lib.judge(gr, h, free)
+            if better: h["card"], h["row"] = better
         return s.cards
 
 
