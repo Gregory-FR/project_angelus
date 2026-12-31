@@ -35,7 +35,7 @@ too few attackers), "return it at the end step", and "if you control twenty arti
 **The fairest test: games nobody chose.** `node films/random.mjs 7 game.json` lets the computer play a random game with random cards (2 to 4 players) and writes it down as a film.
 
 - 12 games that nothing was tuned on, with the cards read perfectly: 41 of 49 triggers found, 2 made up.
-- 10 random games all the way from the picture: 33 of 46 found, 1 made up, against 34 with the cards read perfectly. So the eyes hardly cost anything any more; what's missed is mostly
+- 13 random games all the way from the picture: 45 of 61 found, 2 made up, against 47 with the cards read perfectly. So the eyes hardly cost anything any more; what's missed is mostly
   invisible from above, such as whether a land was played before or after a creature, or something that happens in an upkeep without leaving a mark.
 
 There are still no hands, sleeves with glare or moving cameras in these films. Real ones are harder.
