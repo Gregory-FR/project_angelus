@@ -111,3 +111,7 @@ test('Costs of abilities can go down, but not below what the card says', () => {
   const t = table([{ field: ['Training Grounds', 'Thrasios, Triton Hero', 'Shivan Dragon', ...L(2)] }, {}]); const a = t.ch('Thrasios, Triton Hero').abilities.find(x => x.kind === 'activated'); is(t.g.cheaper(0, t.ch('Thrasios, Triton Hero'), a), '{2}'); const b = t.ch('Shivan Dragon').abilities.find(x => x.kind === 'activated'); is(t.g.cheaper(0, t.ch('Shivan Dragon'), b), '{R}');
 });
 test('Everything these tests lean on is read in full', () => ['Path to Exile', 'Cultivate', 'Rhystic Study', 'Ponder', 'Reckless Impulse', 'Cyclonic Rift', 'Force of Will', 'Fierce Guardianship', 'Seedborn Muse', 'Grand Abolisher', 'Exotic Orchard', 'Wild Growth', 'Treasure Cruise', 'Chord of Calling'].forEach(known));
+test('by hand and without triggers: a planeswalker still arrives with its loyalty', () => {
+  const t = table([{ hand: ['Garruk Wildspeaker'] }, {}]); t.g.answer({ manual: { op: 'move', id: t.g.s.players[0].hand[0], to: 'battlefield', controller: 0, quiet: true } });
+  const g = Object.values(t.g.s.objs).find(o => o.def.name === 'Garruk Wildspeaker'); assert.equal(g.zone, 'battlefield'); assert.equal(g.counters.loyalty, 3);
+});
