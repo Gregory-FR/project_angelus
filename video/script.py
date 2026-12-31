@@ -16,6 +16,8 @@ HELP = """# Edit the third column, then make a test video. A line starting with 
 #   0:12 | life | Ben -2, Ana +2   or the new total: Ben 18
 # The camera moves closer with 'zoom' as the card:
 #   0:40 | zoom | 1.4 bottom left for 5s      1.4 times as big; the place works as for cards. Life totals, cards and bars stay as they are.
+# Point at a player with 'look' as the card: everything else gets a little darker.
+#   0:14 | look | Ben for 2s
 # A ? before a card means I'm not sure I heard it right. Fix the name, or take the ? away.
 # You can add lines yourself, move times, and use pictures of your own from stock/own by their file name.
 """
@@ -88,6 +90,13 @@ def zoom(text):
     return z, x, y, max(.5, d.get("long", 4))
 
 
+def look(text, who):
+    """'Ben for 2s' or 'Ben and Dee for 2s' -> (their places in the frame, how long)"""
+    m = re.fullmatch(r"\s*(.+?)(?:\s+for\s+([\d.]+)\s*s?)?\s*", text); names = [n.lower() for n, c, l in who]; l = [x.strip().lower() for x in re.split(r",|\band\b", m[1])] if m else []
+    if not l or any(x not in names for x in l): raise Mistake(f'"look" needs a player, like: look | Ben for 2s. The players are: {", ".join(n for n, c, l in who) or "missing; add a players: line"}.')
+    return tuple(names.index(x) for x in l), max(.8, float(m[2] or 2.5))
+
+
 def own_art(name):
     """A picture of your own, by its file name without the ending."""
     folder = os.path.join(HERE, "stock", "own")
@@ -111,6 +120,7 @@ def read(path, strict=True):
             p = [x.strip() for x in t.split("|")]; p += [""] * (4 - len(p)); name = p[1]
             if name.lower() == "life" and "life" not in head.get("own cards", ""): cues.append({"line": n, "time": seconds(p[0]), "card": "life", "unsure": False, "do": {"life": changes(p[2], players(head))}, "words": p[2], "heard": p[3]}); continue
             if name.lower() == "zoom": cues.append({"line": n, "time": seconds(p[0]), "card": "zoom", "unsure": False, "do": {"zoom": zoom(p[2])}, "words": p[2], "heard": p[3]}); continue
+            if name.lower() == "look": cues.append({"line": n, "time": seconds(p[0]), "card": "look", "unsure": False, "do": {"look": look(p[2], players(head))}, "words": p[2], "heard": p[3]}); continue
             unsure = name.startswith("?"); name = name.lstrip("? ").strip(); d = directions(p[2] or "show")
             if not d.get("skip"):
                 if not name and "text" not in d: raise Mistake("There is no card and no text on this line.")

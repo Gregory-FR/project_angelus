@@ -50,6 +50,13 @@ class Effects(Base):
     def test_zoom(self):
         s = script.read(self.put("0:05 | zoom | 1.4 bottom left for 5s\n0:08 | zoom | 2\n")); self.assertEqual([c["do"]["zoom"] for c in s["cues"]], [(1.4, .2, .73, 5), (2, .5, .5, 4)]); f = render.camera(s, 25); self.assertIn("perspective", f); self.assertIn("between(on/25,5.000,8.000)", f); self.assertEqual(render.camera({"cues": []}, 25), "")
         for bad in ("", "0.5", "1.3 pop", "9"): self.assertTrue(script.read(self.put(f"0:05 | zoom | {bad}\n"), False)["mistakes"], bad)
+    def test_look(self):
+        s = script.read(self.put("players: Ben red, Cal blue, Ana gold, Dee green\n0:05 | look | Ben for 2s\n0:08 | look | dee and Ana\n")); self.assertEqual([c["do"]["look"] for c in s["cues"]], [((0,), 2), ((3, 2), 2.5)])
+        for bad in ("", "Zed", "Ben Dee"): self.assertTrue(script.read(self.put(f"players: Ben red, Dee green\n0:05 | look | {bad}\n"), False)["mistakes"], bad)
+    def test_the_director_looks_at_who_is_talked_about(self):
+        sys.path.insert(0, os.path.join(os.path.dirname(script.HERE), "films")); import direct
+        film = {"players": ["Ana", "Ben", "Cal"], "frames": [{"t": 0}, {"t": 9}], "lines": [{"from": 0, "to": 6, "text": "Ben has three creatures. That is a lot. I have no creatures."}, {"from": 8.7, "to": 10, "text": "Cal draws a card."}, {"from": 20, "to": 24, "text": "Nobody knows what happens."}]}
+        self.assertEqual([w.split()[0] for t, w in direct.looks(film)], ["Ben", "Ana"]); self.assertEqual(direct.looks(film, [(0, 6)]), [])
     def test_the_director_zooms_in_on_a_held_up_spell_and_on_a_loser(self):
         import sys; sys.path.insert(0, os.path.join(script.HERE, "..", "films")); import direct; f = lambda t, life, stack=(): {"t": t, "life": life, "stack": [{"id": 1, "card": True}] if stack else [], "cards": [{"who": 0}, {"who": 1}]}
         z = direct.zooms({"players": ["Ana", "Ben"], "lines": [{"to": 40}], "frames": [f(0, [20, 5]), f(10, [20, 5], 1), f(14, [20, 5], 1), f(20, [20, -1])]}); self.assertEqual([round(t, 1) for t, w in z], [11.2, 19.2]); self.assertIn("50% 26%", z[1][1])
