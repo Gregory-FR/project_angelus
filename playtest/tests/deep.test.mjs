@@ -114,3 +114,26 @@ test('Rings of Brighthearth copies an ability, not a mana ability', () => {
 test('Isochron Scepter: a copy of the exiled card, again and again', () => {
   const t = table([{ hand: ['Isochron Scepter', 'Lightning Bolt'], field: lands('Mountain', 4) }, {}]); t.cast('Isochron Scepter').resolve(); t.say('yes'); if (t.q.what === 'exile') t.say('Lightning Bolt'); assert.equal(zone(t, 'Lightning Bolt'), 'exile'); t.use('Isochron Scepter').resolve(); t.say('yes').say('p1').resolve(); assert.equal(t.g.s.players[1].life, 17); assert.equal(zone(t, 'Lightning Bolt'), 'exile');
 });
+test('the Ring tempts you: the emblem, the choice, and four steps (701.54)', () => {
+  const t = table([{ hand: ['Birthday Escape', 'Birthday Escape', 'Birthday Escape', 'Birthday Escape'], field: [...lands('Island', 4), 'Grizzly Bears', 'Ornithopter'], ...libs }, { field: ['Hill Giant', 'Memnite'], ...libs }]), legend = n => t.ch(n).supertypes.includes('Legendary');
+  t.cast('Birthday Escape').resolve().say('Grizzly Bears'); assert.ok(legend('Grizzly Bears')); assert.ok(!legend('Ornithopter')); assert.equal(t.g.s.zones.command.filter(i => t.g.obj(i).def.name === 'The Ring').length, 1);
+  const by = t.ch('Grizzly Bears').rules.find(r => r.rule === "can't be blocked by").by; assert.ok(t.g.fits(by, t.ch('Hill Giant'), t.ch('Grizzly Bears'))); assert.ok(!t.g.fits(by, t.ch('Memnite'), t.ch('Grizzly Bears')));
+  t.cast('Birthday Escape').resolve().say('Ornithopter'); assert.ok(!legend('Grizzly Bears')); assert.ok(legend('Ornithopter'));
+  t.cast('Birthday Escape').resolve().say('Grizzly Bears'); t.cast('Birthday Escape').resolve().say('Grizzly Bears'); assert.equal(t.g.s.zones.command.filter(i => t.g.obj(i).def.name === 'The Ring').length, 1);
+  t.attack({ 'Grizzly Bears': 'p1' }).resolve(); if (t.q.what === 'discard') t.say(t.q.options[0].key).resolve(); const life = t.g.s.players[1].life; t.until('main2'); assert.equal(t.g.s.players[1].life, life - 5);
+});
+test('the Ring tempts you even without a creature (701.54d)', () => {
+  const t = table([{ hand: ['Birthday Escape'], field: ['Island'], ...libs }, {}]); t.cast('Birthday Escape').resolve(); assert.equal(t.q.kind, 'priority'); assert.equal(t.g.s.players[0].ring, 1);
+});
+test('Ratadrabik and Boromir: the token comes first, then the Ring makes it legendary, again and again', () => {
+  const t = table([{ field: ['Ratadrabik of Urborg', 'Boromir, Warden of the Tower', 'Zulaport Cutthroat'], ...libs }, {}, {}]);
+  for (let k = 1; k <= 3; k++) {
+    const b = [...t.g.field().values()].find(c => c.name === 'Boromir, Warden of the Tower'); assert.ok(b.supertypes.includes('Legendary')); assert.equal(!!b.token, k > 1);
+    t.act({ do: t.g.decision.actions.find(a => a.id === b.id && /Sacrifice/.test(a.label)).key }); if (t.q.what === 'orderTriggers') t.act({ pick: t.q.options.map(o => o.key) }); while (t.q.kind === 'priority' && t.g.s.zones.stack.length) t.pass(3);
+    const n = [...t.g.field().values()].find(c => c.name === 'Boromir, Warden of the Tower'); assert.ok(n && !n.supertypes.includes('Legendary')); assert.equal(`${n.power}/${n.toughness}`, '2/2'); assert.ok(n.subtypes.includes('Zombie') && n.subtypes.includes('Human')); assert.deepEqual([...n.colors].sort(), ['B', 'W']); assert.equal(t.q.what, 'ringBearer'); t.act({ pick: [t.q.options.find(o => o.id === n.id).key] }); t.resolve();
+    assert.deepEqual(t.g.s.players.map(p => p.life), [20 + k, 20 - k, 20 - k]);
+  }
+});
+test('Boromir counters a spell that no mana was spent on', () => {
+  const t = table([{ hand: ['Ornithopter', 'Memnite', 'Grizzly Bears'], field: lands('Forest', 2) }, { field: ['Boromir, Warden of the Tower'] }]); t.cast('Ornithopter').resolve(); assert.equal(zone(t, 'Ornithopter'), 'graveyard'); t.cast('Grizzly Bears').resolve(); assert.equal(zone(t, 'Grizzly Bears'), 'battlefield');
+});

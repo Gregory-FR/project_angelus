@@ -82,6 +82,12 @@ const cleaved = new WeakMap();
 export function cleaveDef(def) { let d = cleaved.get(def); if (!d) { const text = def.card.f[def.face].x.replace(/\[[^\]]*\] ?/g, ''); d = { ...def, text }; d.abilities = parseText(text, d); cleaved.set(def, d); } return d; }
 
 export const deepConds = [
+  R(/^no mana was spent to cast (?:it|that spell)$/i, () => ({ c: 'noMana' })),
+  R(/^a creature died under your control this turn$/i, () => ({ c: 'mineDied' })),
+  R(/^you chose a creature other than ~ as your ring-bearer$/i, () => ({ c: 'ringOther' })),
+  R(/^you (don't )?control a ring-bearer$/i, m => ({ c: 'ringMine', not: !!m[1] })),
+  R(/^~ is your ring-bearer$/i, () => ({ c: 'ringSelf' })),
+  R(/^the ring has tempted you (two|three|four) or more times this game$/i, m => ({ c: 'ringTimes', n: toNumber(m[1]) })),
   R(/^it isn't a mana ability$/i, () => ({ c: 'and', list: [] })), // that event is only told for the others
   R(/^~ has no (\S+) counters on it$/i, m => ({ c: 'selfCounter', kind: m[1].toLowerCase(), not: true })),
   R(/^~ is prepared$/i, () => ({ c: 'prepared' })),
@@ -91,6 +97,8 @@ export const deepConds = [
   R(/^you control (\w+) or more creatures with different powers$/i, m => toNumber(m[1]) != null ? { c: 'differentPowers', n: toNumber(m[1]) } : null),
 ];
 export const deepTriggers = [
+  R(/^the ring tempts you$/i, () => ({ on: ['ringTempts'], who: 'you' })), // 701.54d
+  R(/^you choose a creature as your ring-bearer$/i, () => ({ on: ['ringBearer'], who: 'you' })),
   R(/^you activate an ability$/i, () => ({ on: ['activate'], who: 'you', ability: true })),
   R(/^you activate a loyalty ability(?: of (?:a planeswalker|~))?$/i, m => ({ on: ['activate'], who: 'you', ability: true, loyalty: true, ...(/~/.test(m[0]) ? { s: { self: true } } : {}) })),
   R(/^you cast a prepared spell$/i, () => ({ on: ['cast'], who: 'you', prepared: true })),
@@ -99,6 +107,8 @@ export const deepTriggers = [
   R(/^~ has no (\S+) counters on it$/i, m => ({ state: { c: 'selfCounter', kind: m[1].toLowerCase(), not: true } })),
 ];
 export const deepClauses = [
+  R(/^pay (\d+) life$/i, m => sp('payLifeNow', { n: +m[1] })),
+  R(/^(?:then )?the ring tempts you$/i, () => sp('ringTempts')), // 701.54
   R(/^copy that ability$/i, () => sp('copyAbility', { what: { ref: 'it' } })),
   R(/^(~|it|that creature|enchanted creature|target .+?|each .+?|(?:other |another )?creatures? you control|up to one target .+?) becomes? prepared$/i, (m, p) => { const f = m[1].match(/^each (.+)$/i), r = f ? { ref: 'each', filter: parseFilter(f[1]) } : ref(m[1], p); return r && !isPlayers(r) && (!f || r.filter) ? sp('prepare', { what: r }) : null; }), // 723.3a
   R(/^(~|it|that creature) becomes unprepared$/i, (m, p) => { const r = ref(m[1], p); return r && sp('unprepare', { what: r }); }),
@@ -134,7 +144,32 @@ export const deepStatics = [
 ];
 
 // ---------- doing ----------
+const bearer = { alts: [{ types: ['creature'], subs: [] }], ctrl: 'you', ringBearer: true };
+/** What the emblem named The Ring says after n times (701.54c). */
+const ringSays = n => [
+  { kind: 'static', affects: bearer, text: "Your Ring-bearer is legendary and can't be blocked by creatures with greater power.", mods: [{ layer: 4, addSupers: ['Legendary'] }, { layer: 6, rule: "can't be blocked by", by: { alts: [{ types: ['creature'], subs: [] }], powVsSelf: '>' } }] },
+  trig({ on: ['attacks'], s: { filter: bearer } }, { steps: [{ do: 'draw', who: you, amount: 1 }, { do: 'discard', who: you, amount: 1 }] }, 'Whenever your Ring-bearer attacks, draw a card, then discard a card.'),
+  trig({ on: ['becomesBlocked'], s: { filter: bearer }, each: true }, { steps: [{ do: 'special', fn: 'ringLater' }] }, "Whenever your Ring-bearer becomes blocked by a creature, that creature's controller sacrifices it at end of combat."),
+  trig({ on: ['damage'], s: { filter: bearer }, combat: true, to: 'player' }, { steps: [{ do: 'loseLife', who: { ref: 'opponents' }, amount: 3 }] }, 'Whenever your Ring-bearer deals combat damage to a player, each opponent loses 3 life.'),
+].slice(0, n);
 export const deepSteps = {
+  ringBearer(p) { for (const c of this.field().values()) if (c.ringBearer === p && c.controller === p) return c.id; return null; },
+  /** 701.54a: the emblem first, then the choice; without a creature the Ring still tempts (701.54d). */
+  *ringTempts(st, ctx) {
+    const p = ctx.you, me = this.player(p), s = this.s; me.ring = (me.ring || 0) + 1; const says = ringSays(me.ring), text = says.map(a => a.text).join('\n');
+    const def = { name: 'The Ring', cost: '', colors: [], supertypes: [], types: ['emblem'], subtypes: [], text, abilities: says }, old = s.zones.command.map(i => this.obj(i)).find(o => o.emblem && o.controller === p && o.def.name === 'The Ring');
+    if (old) old.def = def; else this.make({ cardId: s.nextCard++, def, owner: p, controller: p, emblem: true }, 'command');
+    this.dirty(); this.log(`The Ring tempts ${me.name}${me.ring > 1 ? ` (${me.ring} times now)` : ''}.`);
+    const l = [...this.field().values()].filter(c => c.controller === p && c.types.includes('creature')); let id;
+    if (l.length) {
+      [id] = yield* this.choose(p, 'ringBearer', 'The Ring tempts you: choose your Ring-bearer', l.map(c => this.opt(c.id)));
+      for (const c of this.field().values()) { const o = this.obj(c.id); if (o.ringBearer === p) o.ringBearer = undefined; } const o = this.obj(id); o.ringBearer = p; this.dirty(); this.log(`${this.name(id)} is ${me.name}'s Ring-bearer.`);
+    }
+    this.fire([{ type: 'ringTempts', player: p, id }, ...(id != null ? [{ type: 'ringBearer', player: p, id }] : [])]);
+  },
+  *payLifeNow(st, ctx) { if (this.player(ctx.you).life < st.n || this.playerRule('lifeLocked', ctx.you)) { ctx.did = false; return; } yield* this.loseLife([{ player: ctx.you, n: st.n }]); }, // 119.4
+  *ringLater(st, ctx) { const id = ctx.it?.[0]; if (this.obj(id)) this.s.delayed.push({ at: 'endCombat', made: null, controller: ctx.you, source: ctx.self, name: 'The Ring', ch: ctx.src, ability: { text: "At end of combat, that creature's controller sacrifices it.", effect: { targets: [], steps: [{ do: 'special', fn: 'ringSac' }] } }, ctx: { ...ctx, it: [id] } }); },
+  *ringSac(st, ctx) { const id = ctx.it?.[0], c = this.field().get(id); if (c) yield* this.sacrificeThese(c.controller, [id]); },
   deepNum(a, ctx) {
     const o = this.obj(ctx.self);
     if (a.paidColors) return new Set((o?.paidMana || []).filter(c => 'WUBRG'.includes(c))).size; // 702.44b: only when it was cast
@@ -146,6 +181,12 @@ export const deepSteps = {
   deepCond(c, ctx) {
     const o = this.obj(ctx.self), was = o || this.s.gone?.[ctx.self], by = this.s.did?.all?.hitBy || [];
     switch (c.c) {
+      case 'noMana': { const x = this.obj(ctx.it?.[0]); return !!x && !(x.paidMana || []).length; }
+      case 'mineDied': return this.didThis(ctx.you, 'creatureDied') > 0;
+      case 'ringOther': { const b = ctx.it?.[0]; return b != null && b !== ctx.self; } // the creature chosen that time
+      case 'ringMine': return (this.ringBearer(ctx.you) != null) !== !!c.not;
+      case 'ringSelf': return this.ringBearer(ctx.you) === ctx.self;
+      case 'ringTimes': return (this.player(ctx.you).ring || 0) >= c.n;
       case 'selfCounter': { const n = (o?.zone === 'battlefield' ? o.counters : (this.s.lki[ctx.self] || o)?.counters)?.[c.kind] || 0; return (n >= (c.n ?? 1)) !== !!c.not; }
       case 'oppHurt': return this.opponents(ctx.you).some(i => this.didThis(i, 'hurt') > 0);
       case 'xAtLeast': return (o?.x ?? ctx.x ?? 0) >= c.n;

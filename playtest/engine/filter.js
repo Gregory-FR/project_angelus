@@ -154,6 +154,7 @@ export function matches(f, ch, ctx = {}) {
   if (f.mv && !compare(ch.mv ?? 0, f.mv)) return false;
   if (f.powVsSelf && !compare(ch.power ?? 0, [f.powVsSelf, ctx.selfPower ?? 0])) return false;
   if (f.commander && !ch.commander) return false;
+  if (f.ringBearer && ch.ringBearer !== ch.controller) return false;
   if (f.noCounters && Object.values(ch.counters || {}).some(n => n > 0) || f.lacksCounter && ch.counters?.[f.lacksCounter] > 0) return false;
   if (f.isnt && f.isnt.some(k => ch[k])) return false;
   if (f.powOrTou !== undefined && !(ch.power <= f.powOrTou || ch.toughness <= f.powOrTou)) return false;

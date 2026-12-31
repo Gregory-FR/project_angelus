@@ -105,7 +105,7 @@ export const triggerMethods = {
       }
       case 'crime': return who(t.who, e.player, you) ? { that: e.player } : null;
       case 'targeted': { const r = subj(e.id, this.ch(e.id)); if (!r.ok) return null; if (t.by === 'spell' && !e.spell || t.by === 'ability' && e.spell || t.by === 'aura' && !e.aura) return null; if (t.ctrl === 'opp' && e.player === you || t.ctrl === 'you' && e.player !== you) return null; if (t.first && this.didThis('t' + e.id, 'targeted') > 1) return null; return { it: [t.ofSpell ? e.by : e.id], that: e.player }; }
-      case 'gainLife': case 'loseLife': case 'draw': case 'scry': case 'surveil': case 'search': case 'shuffle': case 'monarch': case 'playerLost': case 'proliferate': case 'investigate': {
+      case 'gainLife': case 'loseLife': case 'draw': case 'scry': case 'surveil': case 'search': case 'shuffle': case 'monarch': case 'ringTempts': case 'ringBearer': case 'playerLost': case 'proliferate': case 'investigate': {
         if (!who(t.who, e.player, you)) return null;
         if (t.nth && e.nth !== t.nth || t.first && e.nth !== 1) return null;
         if (t.during === 'yours' && this.s.active !== e.player) return null;

@@ -56,7 +56,7 @@ export const effectMethods = {
       map[m.id] = nid; if (ctx?.map) ctx.map[m.id] = nid;
       if (m.where === 'shuffle') m.shuffle = true;
       if (m.to === 'battlefield') { const n = this.obj(nid); if (plan.tapped) n.tapped = true; if (plan.def) { n.def = plan.def; n.copied = true; } n.entersCounters = plan.counters; n.attachedTo = m.attachTo ?? null; if (plan.turnDown) for (const c of before.values()) if (c.id !== nid && c.types.includes('creature') && !c.token && this.obj(c.id)?.zone === 'battlefield' && !(this.obj(c.id).defs?.length > 1)) this.obj(c.id).faceDown = true; if (m.from === 'stack' && o.sneakAt != null && this.s.combat) { n.tapped = true; m.attacking = o.sneakAt; } if (m.attacking != null && this.s.combat) n.attacking = m.attacking; n.exileOnLeave = m.exileOnLeave; }
-      m.newId = nid; m.was = was; if (m.from === 'battlefield') s.lki[m.id] = was; // as it was before anything left
+      m.newId = nid; m.was = was; if (m.from === 'battlefield') { was.copied = s.lki[m.id]?.copied; s.lki[m.id] = was; } // as it was before anything left
     }
     this.dirty();
     // counters it enters with are part of entering
@@ -411,7 +411,7 @@ export const effectMethods = {
       case 'mill': for (const p of players(st.who)) { const m = yield* this.mill(p, n(st.amount)); ctx.it = Object.values(m); } return;
       case 'scry': case 'surveil': return yield* this.lookTop(you, n(st.amount), st.do);
       case 'token': { const def = this.sized(st.token.def, st.x !== undefined ? n(st.x) : ctx.x ?? 0); for (const p of st.who ? players(st.who) : [you]) ctx.it = yield* this.makeTokens(p, def, n(st.amount), { tapped: st.token.tapped, attacking: st.token.attacking ? this.obj(ctx.self)?.attacking ?? this.anyAttack(p) : null }); return; }
-      case 'tokenCopy': { const k = this.objsOf(st.of, ctx)[0], d = (this.obj(k)?.zone === 'battlefield' ? this.copyDef(k) : this.obj(k)?.def) || this.lkiDef(ctx, st.of); if (!d) return; for (const p of players(st.who)) ctx.it = yield* this.makeTokens(p, exceptDef(d, st.except), n(st.amount), { tapped: st.tapped, kw: st.kw }); return; }
+      case 'tokenCopy': { const k = this.objsOf(st.of, ctx)[0], d = (this.obj(k)?.zone === 'battlefield' ? this.copyDef(k) : this.lkiDef(ctx, st.of) || this.obj(k)?.def); if (!d) return; for (const p of players(st.who)) ctx.it = yield* this.makeTokens(p, exceptDef(d, st.except), n(st.amount), { tapped: st.tapped, kw: st.kw }); return; }
       case 'proliferate': { const o = [...this.s.players.filter(p => !p.lost && (p.poison || p.energy)).map(p => this.opt(pk(p.i))), ...[...this.field().values()].filter(c => Object.values(c.counters).some(v => v > 0)).map(c => this.opt(c.id))]; const r = yield* this.choose(you, 'proliferate', 'Proliferate: choose any number', o, { min: 0, max: o.length }); for (const k of r) if (isPlayer(k)) { const p = this.player(num(k)); if (p.poison) p.poison++; if (p.energy) p.energy++; } yield* this.addCounters(r.filter(k => !isPlayer(k)).flatMap(k => Object.entries(this.obj(k).counters).filter(e => e[1] > 0).map(e => ({ to: k, kind: e[0], n: 1 }))), { by: you }); this.fire([{ type: 'proliferate', player: you }]); return; }
       case 'destroy': { const m = yield* this.destroy(field(), st.noRegen); Object.assign(ctx.map, m); gone(m); return; }
       case 'exile': { const m = yield* this.moveAll(objs().map(id => ({ id, to: 'exile' })), ctx); gone(m); if (ctx.self != null) { const k = Object.values(m).filter(i => this.obj(i)?.zone === 'exile'); if (k.length) (s.linked[ctx.self] ||= []).push(...k); } return; } // "the exiled card" later means these (607.2a)
@@ -494,7 +494,8 @@ export const effectMethods = {
   },
   sized(def, x) { return def.power === 'X' || def.toughness === 'X' ? { ...def, power: def.power === 'X' ? x : def.power, toughness: def.toughness === 'X' ? x : def.toughness } : def; },
   anyAttack(p) { const a = [...this.field().values()].find(c => c.controller === p && c.attacking); return a ? this.obj(a.id).attacking : null; },
-  lkiDef() { return null; },
+  /** What it could be copied as when it left the battlefield (608.2h): a token that's gone, or a Clone that was something else. */
+  lkiDef(ctx, r) { const id = r.ref === 'self' ? ctx.self : r.ref === 'target' ? ctx.targets?.[r.i]?.[0] : r.ref === 'it' ? this.itOf(r, ctx)[0] : null; return this.s.lki[id]?.copied || null; },
   *mayPayMana(p, cost, title, ctx, step) {
     if (!this.canPay(p, readCost(cost, ctx?.x ?? 0))) return false;
     if (!(yield* this.yes(p, title, step ? { step, ctx } : {}))) return false;

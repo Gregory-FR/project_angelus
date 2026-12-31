@@ -209,7 +209,7 @@ export class Game {
   /** Moves a card without any event. A new object each time (400.7). Returns the new id. */
   relocate(id, zone, { where = 'bottom', controller, ...more } = {}) {
     const o = this.obj(id); if (!o) return null;
-    if (o.zone === 'battlefield' || o.zone === 'stack') { this.s.lki[id] = this.ch(id); if (o.zone === 'stack') this.s.gone[id] = o; if (!more.faceDown) this.revealDown(o); }
+    if (o.zone === 'battlefield' || o.zone === 'stack') { const was = this.ch(id); if (o.zone === 'battlefield') was.copied = this.copyDef(id); this.s.lki[id] = was; if (o.zone === 'stack') this.s.gone[id] = o; if (!more.faceDown) this.revealDown(o); }
     const list = this.zoneList(o.zone, o.owner), at = list.indexOf(id); if (at >= 0) list.splice(at, 1);
     delete this.s.objs[id];
     const keepFace = zone === 'stack' || zone === 'battlefield' ? o.def : null;
@@ -368,6 +368,7 @@ export class Game {
         if (last && (c.counters.lore || 0) >= last && !waiting && !c.rules.some(r => r.rule === "can't be sacrificed")) sac.push(c.id);
       }
     }
+    for (const c of this.field().values()) if (c.ringBearer != null && c.ringBearer !== c.controller) { this.obj(c.id).ringBearer = undefined; this.dirty(); } // 701.54a: over once somebody else controls it
     // legend rule
     const names = new Map();
     for (const c of f.values()) if (c.supertypes.includes('Legendary') && c.name && this.obj(c.id) && !this.playerRule('noLegendRule', c.controller)) { const k = c.controller + '/' + c.name; names.set(k, [...(names.get(k) || []), c.id]); }

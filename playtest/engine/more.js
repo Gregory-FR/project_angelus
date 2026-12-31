@@ -151,7 +151,7 @@ function search(m, p) {
 }
 const COPY_EXCEPT = s => { // what a copy has different (707.9)
   const e = { kw: [] }; if (!s) return e;
-  for (const raw of s.split(/,? and |, /i)) {
+  for (const raw of s.split(/,? and (?!types)|, /i)) {
     const t = raw.trim(); let m; if (!t) continue;
     if (/^(?:it|the token|that token)(?:'s| is)(?: not|n't) legendary$|^(?:it|the token) isn't legendary$|^they(?:'re not| aren't) legendary$/i.test(t)) e.notLegendary = true;
     else if ((m = t.match(/^(?:it|the token|they)? ?(?:has|have|gains?) (.+)$/i)) && allKw(m[1])) e.kw.push(...allKw(m[1]));
