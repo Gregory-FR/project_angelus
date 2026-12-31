@@ -5,6 +5,13 @@ SEATS = {2: [[70, 556, 1780, 500, 0], [70, 24, 1780, 500, 180]], 3: [[330, 556, 
 HERE = pathlib.Path(__file__).parent
 
 
+BAD = {"1": [60, 30, -90, 10, 50, 20, -40, 30], "2": [220, 80, -240, 60, 60, 10, -60, 20], "3": [330, 140, -330, 120, 60, 10, -60, 20]}  # as in spoil.sh: how far each corner moves (top left, top right, bottom right, bottom left)
+
+
+def corners(k):
+    v = BAD[k]; return [[v[0] / 1920, v[1] / 1080], [1 + v[2] / 1920, v[3] / 1080], [1 + v[4] / 1920, 1 + v[5] / 1080], [v[6] / 1920, 1 + v[7] / 1080]]
+
+
 def table(d):
     n = len(d["players"]); ch = 208 if n > 2 else 222; cw = ch * .716; seats = []
     for x, y, w, h, turn in SEATS[n]: up = -1 if turn else 1; seats.append({"x": x / 1920, "y": y / 1080, "w": w / 1920, "h": h / 1080, "turn": turn, "pile": [(x + w / 2 + up * (w / 2 - cw * .72)) / 1920, (y + h / 2 - up * h * .2) / 1080, cw * .42 / 1920, ch * .3 / 1080]})
@@ -24,5 +31,5 @@ def check(d, seen):
 
 if __name__ == "__main__":
     what, a, b = sys.argv[1:4]; d = json.loads(pathlib.Path(a).read_text())
-    if what == "table": pathlib.Path(b).write_text(json.dumps(table(d), indent=1))
+    if what == "table": pathlib.Path(b).write_text(json.dumps({**table(d), **({"corners": corners(sys.argv[4])} if len(sys.argv) > 4 else {})}, indent=1))
     else: s = json.loads(pathlib.Path(b).read_text()); check(d, s); s["log"] = d["log"]; pathlib.Path(b).write_text(json.dumps(s))

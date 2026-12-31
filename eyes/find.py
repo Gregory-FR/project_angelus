@@ -135,6 +135,7 @@ def compare(ref, seen, mask):
 def second(lib, im, M, found, most=5200, only=None):
     """Looks again from above. Every guess: {card, row, points, way (card to photo), top (card to view), pieces, k}"""
     top, A, mask, k = above(im, M, most, near=found); mask = mask if only is None else cv2.bitwise_and(mask, cv2.warpPerspective(only, A, mask.shape[::-1])); g = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); g = cv2.createCLAHE(2.5, (12, 12)).apply(g); kp, d = cv2.SIFT_create(0, contrastThreshold=.012, edgeThreshold=15).detectAndCompute(g, cv2.erode(mask, np.ones((9, 9)))); P = np.float32([x.pt for x in kp]); an, sz = np.float32([x.angle for x in kp]), np.float32([x.size for x in kp]); m = lib.match(root(d), ratio=.92); hyp = []
+    if not len(m): return hyp, top, k, A
     a, b = m[:, 0], m[:, 1]; r = sz[a] / (lib.Z[b] * k); ok = (r > .6) & (r < 1.7); a, b = a[ok], b[ok]; turn = np.radians(an[a] - lib.A[b]); own = lib.O[b]
     cs, sn = np.cos(turn), np.sin(turn); mid = lib.P[b] - [W / 2, H / 2]; ctr = P[a] - k * np.stack([cs * mid[:, 0] - sn * mid[:, 1], sn * mid[:, 0] + cs * mid[:, 1]], 1)  # where each pair says that the middle of the card is
     for i in np.unique(own):
@@ -221,22 +222,41 @@ def siblings(lib, g, mask, cards, owned):
 
 class Eye:
     """For a film with a camera that stands still: works out where the table is once, and after that only looks where something changed."""
-    def __init__(s, lib, least=6): s.lib, s.least, s.M, s.cards, s.last = lib, least, None, [], None
+    def __init__(s, lib, least=6, corners=None): s.lib, s.least, s.M, s.cards, s.last, s.corners = lib, least, None, [], None, corners
+    def plane(s, best, shape):
+        """The way to a view from straight above. With the table's corners known, one card is enough: only the sizes are missing."""
+        if s.corners is None: t = table(best, 1); return t[0][2] if t else None
+        h, w = shape[:2]; F = cv2.getPerspectiveTransform(np.float32(s.corners) * np.float32([w, h]), np.float32([[0, 0], [1, 0], [1, 1], [0, 1]])); A, b, wt = [], [], []
+        for f in best:
+            q = cv2.perspectiveTransform(CORNERS[None], F @ f[3])[0].astype("f8")
+            for i, long in ((0, W), (1, H), (2, W), (3, H)): e = (q[(i + 1) % 4] - q[i]) / long; A.append(e ** 2); b.append(1.0); wt.append(min(40, f[2]))
+        if not A: return None
+        A, b, wt = np.array(A), np.array(b), np.array(wt, float); use = np.ones(len(b), bool)
+        for _ in range(4):  # the odd one out doesn't count
+            x = np.linalg.lstsq(A[use] * wt[use, None], b[use] * wt[use], rcond=None)[0]; off = np.abs(A @ x - 1); use = off <= max(.12, np.median(off) * 1.5)
+            if use.sum() < 2: return None
+        if x.min() <= 0: return None
+        return np.diag([np.sqrt(x[0]), np.sqrt(x[1]), 1]) @ F
     def look(s, im):
         soft = cv2.GaussianBlur(im, (0, 0), 1.5).astype("i2"); wide = max(im.shape)
         if s.M is None:
-            g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY); best = []
-            for k in (1, 2):
+            g = cv2.createCLAHE(2.5, (12, 12)).apply(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)); best = []
+            for k in (1, 2, 3):
+                if k * wide > 4600: break
                 f = first(s.lib, cv2.resize(g, None, fx=k, fy=k, interpolation=cv2.INTER_CUBIC) if k != 1 else g, cv2.SIFT_create(0, contrastThreshold=.015)); f = [(a, b, c, np.diag([1 / k, 1 / k, 1]) @ d) for a, b, c, d in f]; best = max(best, f, key=len)
                 if len(best) > 4: break
-            t = table(best, 1)
-            if not t: return []
-            s.M = t[0][2]; only = None; s.cards = []
+            s.M = s.plane(best, im.shape)
+            if s.M is None: return []
+            only = None; hyp, top, k, A = second(s.lib, im, s.M, [], round(wide * 1.5)); sure = [(h["card"], h["row"], h["points"], h["way"]) for h in settle(hyp, top.shape, s.least, None, .42) if h["points"] >= 10]
+            if len(sure) > 2: s.M = s.plane(sorted(sure, key=lambda f: -f[2]), im.shape) if s.plane(sure, im.shape) is not None else s.M  # with more cards it's known better
+            only = None; s.cards = []; again = []
         else:
-            d = (np.abs(soft - s.last).max(2) > 22).astype("u1"); d = cv2.morphologyEx(d, cv2.MORPH_OPEN, np.ones((3, 3))); n = max(3, wide // 240); d = cv2.dilate(d, np.ones((n, n))); keep = []; only = d * 255
+            d = (np.abs(soft - s.last).max(2) > 22).astype("u1"); d = cv2.morphologyEx(d, cv2.MORPH_OPEN, np.ones((3, 3))); n = max(3, wide // 240); d = cv2.dilate(d, np.ones((n, n))); keep = []; again = []; only = d * 255
             for h in s.cards:
                 q = cv2.perspectiveTransform(CORNERS[None], h["way"])[0].astype("i4"); m = np.zeros(d.shape, "u1"); cv2.fillConvexPoly(m, q, 1)
-                if d[m > 0].mean() < .03: keep.append(h)
+                f = d[m > 0].mean()
+                if f < .03: keep.append(h)
+                elif f < .6: again.append((h, f)); only |= m * 255  # most of it is as it was: it's probably still there
                 else: only |= m * 255
             s.cards = keep
             if not d.any(): return s.cards
@@ -244,6 +264,8 @@ class Eye:
         s.last = soft; hyp, top, k, A = second(s.lib, im, s.M, [], round(wide * 1.5), only); owned = np.zeros(top.shape[:2], "u1")
         for h in s.cards: cv2.fillConvexPoly(owned, cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].astype("i4"), 1)
         mids = [cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].mean(0) for h in s.cards]; hyp = [h for h in hyp if all(np.linalg.norm(cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) - m) > 32 * k for m in mids)]
+        gg = cv2.createCLAHE(2.5, (12, 12)).apply(cv2.cvtColor(top, cv2.COLOR_BGR2GRAY)); ones = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1])
+        for h, f in again: a = A @ h["way"]; a = a / a[2, 2]; hyp.append({**{q: h[q] for q in ("card", "row", "way")}, "top": a, "points": round(min(14, 6 + h["points"]) * (1 - f)), "pieces": compare(s.lib.grey[h["row"]], cv2.warpPerspective(gg, np.linalg.inv(a), (W, H)), cv2.warpPerspective(ones, np.linalg.inv(a), (W, H)))})
         s.cards = s.cards + settle(hyp, top.shape, s.least, owned, .42); new = s.cards; back = np.linalg.inv(A); gr = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); all_ = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1])
         for _ in range(8):  # piles of the same card
             for h in new: h["top"] = A @ h["way"]
