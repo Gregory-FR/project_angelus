@@ -80,6 +80,13 @@ def begin(N, i, stream, starts, end):
 FEATURES = "one like weight like*weight exact ordinary rarest_word english_fit follows_cue capital short nick begins_well ends_well length_ratio words_heard said_words taught".split()
 
 
+@functools.lru_cache(None)
+def kindred():
+    """Creature types, one and many: goblin, goblins, elves."""
+    one = {t.lower() for c in cards.load().values() for f in c["f"] if "Creature" in f["t"] and "—" in f["t"] for t in f["t"].split("—")[1].split()}
+    return one | {t + "s" for t in one} | {t[:-1] + "ves" for t in one if t.endswith("f")} | {t[:-1] + "ies" for t in one if t.endswith("y")} | {t + "es" for t in one if t.endswith(("s", "x", "h"))} | {"dwarves"}
+
+
 def candidates(heard, deck=()):
     """Everything in the heard words that sounds like a card, with the numbers that tell real mentions from chance."""
     N = names(tuple(deck)); E = english(); stream, when, owner, starts, ends = [], [], [], set(), set()
@@ -96,6 +103,7 @@ def candidates(heard, deck=()):
         s = begin(N, i, stream, starts, t)
         if s >= t: continue
         a, b, w = owner[s], owner[t - 1], float(N.weight[i]); said = [x for y in low[a:b + 1] for x in sounds.words(y)]; exact = " ".join(said) == N.said[i]; kinds = {k for c, k in N.cards[i]}; before = tuple(low[max(0, a - 2):a])
+        if not exact and a == b and low[a] in kindred(): continue  # "a lot of goblins" is just goblins
         f = [1, sim, min(w, 14) / 10, sim * min(w, 14) / 10, exact, ordinary(N.said[i]), -min(alone[a:b + 1]) / 5, -sum(fit[a:b + 2]) / len(fit[a:b + 2]) / 3, before[-2:] in STRONG or before[-1:] in STRONG,
              heard[a][0][:1].isupper() and a > 0 and heard[a - 1][0][-1:] not in ".?!", kinds == {"short"}, "nick" in kinds and "full" not in kinds, s in starts, t in ends, min(2, (t - s) / len(N.ph[i])), min(5, b - a + 1) / 3, min(5, len(N.said[i].split())) / 3, exact and len({x[3] for x in heard[a:b + 1] if len(x) > 3}) == 1 and " ".join(sounds.words(heard[a][3])) == N.said[i]]
         out.append({"i": i, "s": s, "t": t, "sim": sim, "a": a, "b": b, "start": when[s][0], "end": when[t - 1][1], "f": f, "exact": exact, "indeck": bool(N.indeck[i])})
@@ -109,14 +117,16 @@ def spread(c):
 
 @functools.lru_cache(None)
 def learned(ear):
-    """What tells a real mention from chance, for each listener apart: they make different mistakes."""
-    with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), f"learned-{ear}.json")) as f: return np.array(json.load(f)["weights"])
+    """What tells a real mention from chance, for each listener apart: they make different mistakes. "plain" is any listener that wasn't taught the names."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    with open(next(p for p in (os.path.join(here, f"learned-{e}.json") for e in (ear, "plain")) if os.path.exists(p))) as f: return np.array(json.load(f)["weights"])
 
 
 def find(heard, deck=(), least=.12, ear="sphinx"):
     """heard: [(word, start, end)]. Gives cues in order: {card, start, end, sure, said, heard, others}. 'sure' is the chance that it's right."""
     N, cs = candidates(heard, deck)
     if not cs: return []
+    if ear == "sphinx" and not any(len(w) > 3 and w[3] for w in heard): ear = "plain"
     odds = np.array([spread(c) for c in cs]) @ learned(ear); T = max(c["t"] for c in cs); by = {}
     for c, o in zip(cs, odds): c["odds"] = float(np.clip(o, -20, 12)); by.setdefault(c["t"], []).append(c)
     score, take = [0.0] * (T + 1), [None] * (T + 1); floor = math.log(least / (1 - least))
@@ -134,7 +144,8 @@ def find(heard, deck=(), least=.12, ear="sphinx"):
         rivals = {}
         for g in cs:
             if g["i"] != c["i"] and g["odds"] > floor and min(g["t"], c["t"]) - max(g["s"], c["s"]) > .5 * min(g["t"] - g["s"], c["t"] - c["s"]): rivals[g["i"]] = max(rivals.get(g["i"], -99), g["odds"])
-        opts = choose(N, c["i"], spoken); mine = math.exp(c["odds"]); sure = mine / (1 + mine + .5 * sum(math.exp(o) for o in rivals.values()))
+        opts = choose(N, c["i"], spoken); mine = math.exp(c["odds"]); same = {i for i in rivals if choose(N, i, spoken)[0] == opts[0]}  # "Krenko" inside "Krenko, Mob Boss" speaks for it, not against
+        mine += .5 * sum(math.exp(rivals[i]) for i in same); sure = mine / (1 + mine + .5 * sum(math.exp(o) for i, o in rivals.items() if i not in same))
         if len(opts) > 1 and not N.home(opts[0]) and opts[0] not in spoken and sounds.words(opts[0]) != N.said[c["i"]].split(): sure *= .6
         others = opts[1:4] + [x for i in sorted(rivals, key=lambda i: -rivals[i])[:3] for x in choose(N, i, spoken)[:1]]; spoken.append(opts[0])
         cues.append({"card": opts[0], "start": c["start"], "end": c["end"], "sure": round(sure, 2), "said": N.said[c["i"]], "heard": " ".join(x[0] for x in heard[c["a"]:c["b"] + 1]), "words": (c["a"], c["b"]), "others": list(dict.fromkeys(o for o in others if o != opts[0]))[:4]})
