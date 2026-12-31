@@ -291,12 +291,14 @@ export const effectMethods = {
   addFx(you, source, ids, mods, until, held) { this.s.fx.push({ id: this.s.nextId++, ts: this.s.ts++, you, source, ids, mods, until, held }); this.dirty(); },
 
   // ---------- what a reference means ----------
+  /** What "it", "that creature" and "they" stand for right now. "Sacrifice this. If you do, return that card": that card is still the earlier one. */
+  itOf(r, ctx) { return r?.many && ctx.each && ctx.it === ctx.each.at ? ctx.each.ids : r?.that && ctx.sac && ctx.it === ctx.sac.at ? ctx.sac.ids : r?.that && ctx.it === ctx.own && ctx.prev?.length ? ctx.prev : ctx.it || []; },
   objsOf(r, ctx) {
     if (!r) return [];
     const follow = id => { let k = id, g = 0; while (ctx.map && ctx.map[k] != null && !this.obj(k) && g++ < 9) k = ctx.map[k]; return k; };
     switch (r.ref) {
       case 'self': return [follow(ctx.self)].filter(k => this.obj(k));
-      case 'it': return (ctx.it || []).map(follow).filter(k => this.obj(k));
+      case 'it': return this.itOf(r, ctx).map(follow).filter(k => this.obj(k));
       case 'target': return (ctx.targets?.[r.i] || []).filter(k => !isPlayer(k)).map(follow).filter(k => this.obj(k));
       case 'attacked': return ctx.attacked != null && !isPlayer(ctx.attacked) && this.obj(ctx.attacked) ? [ctx.attacked] : [];
       case 'attached': { const k = this.obj(ctx.self)?.attachedTo ?? ctx.src?.attachedTo; return this.obj(k) ? [k] : []; }
@@ -309,11 +311,12 @@ export const effectMethods = {
       case 'you': return [ctx.you];
       case 'players': return this.order();
       case 'opponents': return this.opponents(ctx.you);
+      case 'it': return r.many && ctx.that != null && !this.player(ctx.that).lost ? [ctx.that] : []; // "they lose 2 life"
       case 'thatPlayer': return ctx.that != null && !this.player(ctx.that).lost ? [ctx.that] : [];
       case 'attacked': return isPlayer(ctx.attacked) ? [num(ctx.attacked)] : [];
       case 'defending': return ctx.defending != null ? [ctx.defending] : [];
       case 'target': return (ctx.targets?.[r.i] || []).filter(isPlayer).map(num);
-      case 'controllerOf': case 'ownerOf': { const id = ctx.it?.[0]; if (id == null) return []; const c = this.ch(id) || this.s.lki[id]; return c ? [r.ref === 'ownerOf' ? c.owner : c.controller] : []; }
+      case 'controllerOf': case 'ownerOf': { const id = this.itOf(r.of, ctx)[0]; if (id == null) return []; const c = this.ch(id) || this.s.lki[id]; return c ? [r.ref === 'ownerOf' ? c.owner : c.controller] : []; }
       default: return [];
     }
   },
@@ -322,8 +325,9 @@ export const effectMethods = {
   *resolveTop() {
     const s = this.s, id = s.zones.stack.at(-1), o = this.obj(id), c = this.ch(id);
     const effect = o.effect || o.ability?.effect || o.def?.abilities.find(a => a.kind === 'spell')?.effect;
-    const ctx = { map: {}, it: [], ...o.ctx, you: o.controller, self: o.kind === 'ability' ? o.ctx?.self ?? o.source : id, x: o.x ?? o.ctx?.x, targets: o.targets, division: o.division, kicked: o.kicked, stackId: id }; if (o.kind === 'ability' && !ctx.it?.length) ctx.it = [ctx.self]; // with nothing else mentioned, "it" is the source
+    const ctx = { map: {}, it: [], ...o.ctx, you: o.controller, self: o.kind === 'ability' ? o.ctx?.self ?? o.source : id, x: o.x ?? o.ctx?.x, targets: o.targets, division: o.division, kicked: o.kicked, stackId: id };
     if (o.kind === 'ability') ctx.src = (this.obj(o.source)?.zone === 'battlefield' && this.ch(o.source)) || this.s.lki[o.source] || o.ctx?.src; else ctx.src = c;
+    if (o.kind === 'ability' && !ctx.it?.length) { const on = /\b(?:enchanted|equipped) /i.test(o.ability.text || '') ? this.obj(ctx.self)?.attachedTo ?? ctx.src?.attachedTo : null; ctx.it = [on ?? ctx.self]; } // with nothing else mentioned, "it" is the source, or what the source is attached to
     // 608.2b: targets are checked again
     if (o.targets?.length && o.targets.flat().length) {
       const legal = this.stillLegal(o, effect, ctx);
@@ -362,14 +366,14 @@ export const effectMethods = {
 
   *doStep(st, ctx) {
     const s = this.s, you = ctx.you, n = a => Math.max(0, this.num(a, ctx)), signed = a => this.num(a, ctx);
-    const objs = () => { const k = this.objsOf(st.what, ctx); if (st.what?.ref === 'target' || st.what?.ref === 'self') ctx.it = st.what.ref === 'target' ? (ctx.targets[st.what.i] || []) : [ctx.self]; return k; };
+    const objs = () => { const k = this.objsOf(st.what, ctx); if (st.what?.ref === 'target' || st.what?.ref === 'self') { const own = st.what.ref === 'self'; if (own && ctx.it !== ctx.own) ctx.prev = ctx.it; ctx.it = own ? [ctx.self] : ctx.targets[st.what.i] || []; if (own) ctx.own = ctx.it; } else if (st.what?.ref === 'each') ctx.each = { ids: k, at: ctx.it }; return k; };
     const field = () => objs().filter(k => this.obj(k).zone === 'battlefield');
     const players = r => { const p = this.playersOf(r, ctx); if (r?.ref === 'target' && p.length) ctx.that = p[0]; return p; };
     switch (st.do) {
       case 'damage': {
         const src = st.source.ref === 'self' ? ctx.src || this.ch(ctx.self) : this.ch(this.objsOf(st.source, ctx)[0] ?? ctx.it?.[0]); if (!src) return;
         const source = st.source.ref === 'self' && this.obj(ctx.self) && this.ch(ctx.self) || src, hits = [], amt = n(st.amount);
-        const go = (to, a) => { for (const r of to) { if (r.ref === 'target') ctx.it = (ctx.targets[r.i] || []).filter(k => !isPlayer(k)); for (const p of players(r)) hits.push({ source, to: pk(p), n: a }); if (r.ref === 'thatPlayer' || !['you', 'players', 'opponents', 'defending', 'controllerOf', 'ownerOf'].includes(r.ref)) for (const k of this.objsOf(r, ctx)) hits.push({ source, to: k, n: a }); } };
+        const go = (to, a) => { for (const r of to) { if (r.ref === 'target') ctx.it = (ctx.targets[r.i] || []).filter(k => !isPlayer(k)); const many = r.many && this.objsOf(r, ctx).some(k => this.obj(k).zone === 'battlefield'); if (!many) for (const p of players(r)) hits.push({ source, to: pk(p), n: a }); if (r.ref === 'thatPlayer' || !['you', 'players', 'opponents', 'defending', 'controllerOf', 'ownerOf'].includes(r.ref)) for (const k of this.objsOf(r, ctx)) hits.push({ source, to: k, n: a }); } };
         go(st.to, amt); if (st.also) go(st.also.to, n(st.also.amount));
         return yield* this.damage(hits);
       }
@@ -414,7 +418,7 @@ export const effectMethods = {
         if (st.pt) mods.push({ layer: '7b', p: st.pt[0], t: st.pt[1] });
         if (ids.length) this.addFx(you, ctx.self, ids, mods, st.eot ? 'eot' : null); return;
       }
-      case 'counters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: n(st.amount) })), { by: you }); return;
+      case 'counters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: st.what.ref === 'each' && st.amount?.of?.ref === 'it' ? Math.max(0, this.num(st.amount, { ...ctx, it: [k] })) : n(st.amount) })), { by: you }); return;
       case 'doubleCounters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: this.obj(k).counters[st.kind] || 0 })), { by: you }); return;
       case 'removeCounters': for (const k of field()) { const c = this.obj(k).counters; c[st.kind] = st.amount === 'all' ? 0 : Math.max(0, (c[st.kind] || 0) - n(st.amount)); } this.dirty(); return;
       case 'counter': for (const id of objs()) { const o = this.obj(id); if (o?.zone !== 'stack') continue; if (st.unless && (yield* this.mayPayMana(o.controller, st.unless, `Pay ${st.unless} so that ${this.name(id)} isn't countered?`))) continue; yield* this.counterIt(id); } return;
@@ -422,7 +426,7 @@ export const effectMethods = {
       case 'sacrifice': {
         const all = []; ctx.did = false;
         for (const p of players(st.who)) { const o = this.permanents({ ...st.filter, ctrl: undefined }, { you: p, self: ctx.self }).filter(c => c.controller === p); const k = Math.min(o.length, n(st.amount)); if (k) all.push([p, yield* this.choose(p, 'sacrifice', `Sacrifice ${k}`, o.map(c => this.opt(c.id)), { min: k, max: k })]); }
-        const ids = all.flatMap(x => x[1]); if (ids.length) { ctx.did = true; ctx.sacrificed = this.ch(ids[0]); for (const [p, k] of all) this.log(`${this.player(p).name} sacrifices ${k.map(i => this.name(i)).join(', ')}.`); yield* this.moveAll(ids.map(id => ({ id, to: 'graveyard', cause: 'sacrifice' }))); } return;
+        const ids = all.flatMap(x => x[1]); if (ids.length) { ctx.did = true; ctx.sacrificed = this.ch(ids[0]); ctx.sac = { ids, at: ctx.it }; for (const [p, k] of all) this.log(`${this.player(p).name} sacrifices ${k.map(i => this.name(i)).join(', ')}.`); yield* this.moveAll(ids.map(id => ({ id, to: 'graveyard', cause: 'sacrifice' }))); } return;
       }
       case 'fight': { const a = this.objsOf(st.a, ctx)[0], b = this.objsOf(st.b, ctx)[0]; if (!a || !b || a === b || ![a, b].every(k => this.field().get(k)?.types.includes('creature'))) return; const x = this.ch(a), y = this.ch(b); return yield* this.damage([{ source: x, to: b, n: x.power }, { source: y, to: a, n: y.power }]); }
       case 'mana': return yield* this.addMana(you, st, ctx);

@@ -461,3 +461,22 @@ test('Guilty Conscience hurts the creature that dealt the damage; Essence Sliver
 test('Acolyte of the Inferno deals the damage itself, so its deathtouch and lifelink count', () => {
   const t = table([{ field: ['Acolyte of the Inferno', 'Basilisk Collar > Acolyte of the Inferno'] }, { field: ['Craw Wurm'] }]); t.attack({ 'Acolyte of the Inferno': 'p1' }).block({ 'Craw Wurm': 'Acolyte of the Inferno' }); flow(t); is(t.where('Craw Wurm'), 'graveyard'); is(t.life(0), 22);
 });
+test('"They" is a player: Sheoldred, Havoc and Vengeful Tracker hurt the player who did it', () => {
+  const t = table([{ field: ['Sheoldred, the Apocalypse', 'Havoc'] }, { field: L(3, 'Island'), hand: ['Divination'] }, {}], { active: 1 }); t.cast('Divination').resolve(); flow(t); is(t.life(1), 16); is(t.life(2), 20); is(t.life(0), 20);
+  const u = table([{ field: ['Havoc'] }, { field: ['Plains'], hand: ['Soul Warden'] }], { active: 1 }); u.cast('Soul Warden'); flow(u); is(u.life(1), 18);
+  const v = table([{ field: ['Vengeful Tracker'] }, { field: ['Goblin Bombardment', 'Darksteel Myr'] }]); v.pass().use('Goblin Bombardment', 0, 'p0'); flow(v); is(v.life(1), 18);
+});
+test('Fabled Hero puts the counter on himself, not on the spell that targets him', () => {
+  const t = table([{ field: ['Fabled Hero', 'Forest'], hand: ['Giant Growth'] }, {}]); t.cast('Giant Growth', 'Fabled Hero').resolve(); is(t.pt('Fabled Hero'), '6/6');
+});
+test('Angelic Renewal: sacrifice this, return that card: the creature comes back, not the enchantment', () => {
+  const t = table([{ field: ['Angelic Renewal', 'Grizzly Bears', 'Mountain'], hand: ['Lightning Bolt'] }, {}]); t.cast('Lightning Bolt', 'Grizzly Bears'); flow(t); is(t.where('Grizzly Bears'), 'battlefield'); is(t.where('Angelic Renewal'), 'graveyard');
+});
+test('Doomgape gains the toughness of what was sacrificed; Enslave and Unstable Mutation mean the enchanted creature', () => {
+  const t = table([{ field: ['Doomgape', 'Colossal Dreadmaw'], library: L(9, 'Wastes') }, {}], { step: 'untap' }); flow(t, { sacrifice: () => ({ pick: [t.id('Colossal Dreadmaw')] }) }); is(t.life(0), 26);
+  const u = table([{ field: ['Enslave > Serra Angel'], library: L(9, 'Wastes') }, { field: ['Serra Angel', 'Unstable Mutation > Serra Angel'] }], { step: 'untap' }); flow(u); is(u.life(1), 19); is(u.life(0), 20); is(count(u, 'Serra Angel', '-1/-1'), 1, 'the upkeep is that of the creature\'s controller, player 0');
+});
+test('Virtue of Loyalty untaps the creatures it just gave counters, and Canopy Gargantuan counts each toughness by itself', () => {
+  const t = table([{ field: ['Virtue of Loyalty', 'Serra Angel', 'Craw Wurm'] }, {}]); t.g.obj(t.id('Craw Wurm')).tapped = true; go(t, 'end', 0); flow(t); is(t.pt('Craw Wurm'), '7/5'); is(tapped(t, 'Craw Wurm'), false);
+  const u = table([{ field: ['Canopy Gargantuan', 'Grizzly Bears', 'Craw Wurm'], library: L(9, 'Wastes') }, {}], { step: 'untap' }); flow(u); is(u.pt('Grizzly Bears'), '4/4'); is(u.pt('Craw Wurm'), '10/8');
+});

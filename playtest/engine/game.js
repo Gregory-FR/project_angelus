@@ -459,7 +459,7 @@ export class Game {
     if (a.typesInGraves) { const t = new Set(); for (const p of this.s.players) for (const id of p.graveyard) this.plain(id).types.forEach(x => t.add(x)); return t.size; }
     if (a.blocking) return this.obj(ctx.self)?.blocking?.length || 0;
     if (a.sum !== undefined) return a.sum.reduce((n, x) => n + this.num(x, ctx), 0);
-    if (a.stat) { const c = a.of.ref === 'self' ? (this.obj(ctx.self)?.zone === 'battlefield' ? this.ch(ctx.self) : ctx.src || this.ch(ctx.self)) : a.of.ref === 'sacrificed' ? ctx.sacrificed : this.chNow(ctx.it?.[0]); return c?.[a.stat] ?? 0; }
+    if (a.stat) { const c = a.of.ref === 'self' ? (this.obj(ctx.self)?.zone === 'battlefield' ? this.ch(ctx.self) : ctx.src || this.ch(ctx.self)) : a.of.ref === 'sacrificed' ? ctx.sacrificed : this.chNow(this.itOf(a.of, ctx)[0]); return c?.[a.stat] ?? 0; }
     if (a.greatest) return Math.max(0, ...[...field.values()].filter(v => matches(a.among, v, this.fctx({ ...ctx, selfPower: 0 }))).map(v => v[a.greatest] ?? 0));
     if (a.devotion) return [...field.values()].filter(v => v.controller === ctx.you).reduce((n, v) => n + symbols(v.cost).filter(y => y.split('/').includes(a.devotion)).length, 0);
     if (a.halfLife) return Math.ceil(this.player(ctx.who ?? ctx.you).life / 2);

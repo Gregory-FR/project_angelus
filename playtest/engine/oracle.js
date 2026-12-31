@@ -75,7 +75,7 @@ function bigAmount(s) {
   if ((m = s.match(/^the number of (.+?) in (your graveyard|all graveyards)$/i))) { const f = parseFilter(m[1]); return f && { countGrave: f, whose: /your/i.test(m[2]) ? 'you' : 'all' }; }
   if ((m = s.match(/^(?:the number of )?opponents you have$/i))) return { opponents: true };
   if ((m = s.match(/^the number of (.+)$/i))) { const f = parseFilter(m[1]); return f && !f.spell && !f.card ? { count: f } : null; }
-  if ((m = s.match(/^(~|it|that creature|this creature|the sacrificed creature|that card|the exiled card)(?:'s|s) (power|toughness|mana value)$/i))) return { stat: m[2].toLowerCase() === 'mana value' ? 'mv' : m[2].toLowerCase(), of: m[1] === '~' ? { ref: 'self' } : /sacrificed/i.test(m[1]) ? { ref: 'sacrificed' } : { ref: 'it' } };
+  if ((m = s.match(/^(~|it|that creature|this creature|the sacrificed creature|that card|the exiled card)(?:'s|s) (power|toughness|mana value)$/i))) return { stat: m[2].toLowerCase() === 'mana value' ? 'mv' : m[2].toLowerCase(), of: m[1] === '~' ? { ref: 'self' } : /sacrificed/i.test(m[1]) ? { ref: 'sacrificed' } : { ref: 'it', that: /^that/i.test(m[1]) } };
   if (/^its (power|toughness|mana value)$/i.test(s)) return { stat: /mana/i.test(s) ? 'mv' : s.slice(4).toLowerCase(), of: { ref: 'it' } };
   if (/^the (?:amount of )?damage (?:dealt|it dealt)(?: to (?:it|that player))?$|^that damage$|^the life (?:you )?(?:gained|lost)$/i.test(s)) return { event: true };
   if ((m = s.match(/^the greatest power among (.+)$/i))) { const f = parseFilter(m[1]); return f && { greatest: 'power', among: f }; }
@@ -125,15 +125,16 @@ function readTarget(s) {
 function ref(s, p) {
   s = s.trim().replace(/\.$/, '');
   if (/^(?:~|this creature|this permanent|this spell)$/i.test(s)) return { ref: 'self' };
-  if (/^(?:it|that creature|that permanent|that card|that spell|the creature|the token|that token|that land|that artifact|that planeswalker|enchanted permanent that|him|her)$/i.test(s)) return { ref: 'it' };
-  if (/^(?:them|they|those creatures|those cards|those tokens|those permanents|the tokens)$/i.test(s)) return { ref: 'it' };
+  if (/^(?:it|him|her)$/i.test(s)) return { ref: 'it' };
+  if (/^(?:that creature|that permanent|that card|that spell|the creature|the token|that token|that land|that artifact|that planeswalker|enchanted permanent that)$/i.test(s)) return { ref: 'it', that: true };
+  if (/^(?:them|they|those creatures|those cards|those tokens|those permanents|the tokens)$/i.test(s)) return { ref: 'it', many: true };
   if (/^you$/i.test(s)) return { ref: 'you' };
   if (/^(?:that player|they|the player)$/i.test(s)) return { ref: 'thatPlayer' };
   if (/^the player or planeswalker (?:it's|that creature is|they're) attacking$/i.test(s)) return { ref: 'attacked' };
   if (/^defending player$/i.test(s)) return { ref: 'defending' };
   if (/^each opponent$/i.test(s)) return { ref: 'opponents' };
   if (/^each (?:other )?player$/i.test(s)) return /other/i.test(s) ? { ref: 'opponents' } : { ref: 'players' };
-  if (/^(?:its|that creature's|that permanent's|that spell's|their) (controller|owner)$/i.test(s)) return { ref: /owner/i.test(s) ? 'ownerOf' : 'controllerOf', of: { ref: 'it' } };
+  if (/^(?:its|that creature's|that permanent's|that spell's|their) (controller|owner)$/i.test(s)) return { ref: /owner/i.test(s) ? 'ownerOf' : 'controllerOf', of: { ref: 'it', that: /^that/i.test(s) } };
   if (/^(?:enchanted|equipped) (?:creature|permanent|land|artifact|planeswalker)$/i.test(s)) return { ref: 'attached' };
   const t = readTarget(s);
   if (t) { p.targets.push(t); return { ref: 'target', i: p.targets.length - 1 }; }
@@ -825,6 +826,7 @@ function ability(line, def, isSpell) {
       const whole = SPECIALS.some(([re]) => re.test(rest));
       if (!whole && (q = rest.match(/^if ([^,]+), ([^]+)$/i))) { cond = parseCond(q[1]); const e = cond && parseEffect(cap(q[2])); return { kind: 'triggered', zone: cond?.c === 'inGraveyard' ? 'graveyard' : undefined, trig, cond, limit, condText: q[1], effect: e, effectText: q[2], text: line, unknown: !e || !cond }; }
       if (trig.s?.self && /^it deals .*that creature/i.test(rest)) rest = '~' + rest.slice(2); // "it" and "that creature" are two different ones
+      if (trig.targets?.self) rest = rest.replace(/ counters? on it\b/i, x => x.slice(0, -2) + '~'); // it was the spell that was cast
       if (trig.on?.includes('targeted') && /\bcounter (?:it|that)\b|that (?:spell|ability)/i.test(rest)) trig.ofSpell = true;
       const e = parseEffect(cap(rest));
       const grave = trig.self && trig.from === 'library' ? false : /~ from your graveyard/i.test(rest) && !trig.on?.some(o => ['dies', 'leaves'].includes(o)) || trig.on?.includes('cycle') && trig.self;
