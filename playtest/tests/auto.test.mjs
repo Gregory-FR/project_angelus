@@ -78,3 +78,7 @@ test('it knows only what it may know: other hands and the order of libraries cha
   eq(play(['Counterspell', 'Island'], L(10, 'Island')), play(['Air Elemental', 'Fog'], L(10, 'Swamp')));
 });
 test('the old careless player is still there, for finding bugs', () => { const g = new Game({ players: [0, 1].map(i => ({ name: 'P' + i, deck: [...L(16), ...Array(24).fill('Grizzly Bears')].map(card) })), seed: 3 }), r = rng(3); let n = 0; while (g.decision && n++ < 4000) g.answer(randomAnswer(g, r)); assert.ok(g.s.over); });
+test('a goaded creature goes for somebody else, even when that player looks weaker', () => {
+  const t = table([{ field: ['Grizzly Bears'] }, { life: 2, field: ['Mountain', 'Mountain', 'Mountain', 'Mountain'], hand: ['Disrupt Decorum'] }, { field: ['Wall of Wood'] }], { active: 1 }); t.cast('Disrupt Decorum').resolve();
+  run(t, q => q.kind === 'attack' && q.player === 0); assert.deepEqual(Object.values(answer(t).attacks), ['p2']);
+});

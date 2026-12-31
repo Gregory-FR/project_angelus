@@ -20,7 +20,7 @@ const ANSWER = {
     const s = m.divide(q.options.map(o => o.key), q.total); return { split: s };
   },
   attack: (g, q, m) => {
-    const must = q.attackers.filter(o => o.must).map(o => o.id), r = m.planAttack({ attackers: q.attackers.map(o => o.id), defenders: q.defenders.map(o => o.key), must }); let a = r.attacks;
+    const must = q.attackers.filter(o => o.must).map(o => o.id), r = m.planAttack({ attackers: q.attackers.map(o => o.id), defenders: q.defenders.map(o => o.key), must, only: Object.fromEntries(q.attackers.filter(o => o.mustAt || o.only).map(o => [o.id, o.mustAt ? [o.mustAt].flat() : o.only])) }); let a = r.attacks;
     if (g.checkAttack(q, a)) { const one = Object.entries(a).map(([k, v]) => ({ [k]: v })).filter(x => !g.checkAttack(q, x)).sort((x, y) => (g.ch(+Object.keys(y)[0]).power || 0) - (g.ch(+Object.keys(x)[0]).power || 0)); a = !g.checkAttack(q, {}) && !one.length ? {} : one[0] || a; }
     return { attacks: a };
   },

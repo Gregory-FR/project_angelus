@@ -234,7 +234,7 @@ export class Mind {
     v = foes.length > 1 ? Math.max(worst * (worst >= 120 ? .8 : .5), v / foes.length) : v; v *= .75; this.risk.set(key, v); return v;
   }
   /** Tries attacks and keeps the best: {attacks: {id: key}, value, none}. */
-  planAttack({ attackers, defenders, must = [], mods = {}, budget = 16000 } = {}) {
+  planAttack({ attackers, defenders, must = [], only = {}, mods = {}, budget = 16000 } = {}) {
     const g = this.g, me = this.me; attackers ||= this.creatures(me).filter(c => g.canAttack(c)).map(c => c.id); defenders ||= g.attackTargets(me); const stop = this.ops + budget; this.risk = null;
     const F = attackers.map(id => this.fighter(g.ch(id), mods[id])).filter(f => f.p > 0 || must.includes(f.id)), all = this.creatures(me), home = all.filter(c => !c.tapped).map(c => this.fighter(c, mods[c.id])), wall = {}, walk = new Map();
     for (const d of defenders) { const p = g.defenderOf(d); wall[p] ||= this.creatures(p).filter(c => !c.tapped).map(c => this.fighter(c)); }
@@ -250,14 +250,15 @@ export class Mind {
       if (paid > spare) return -1e6; v -= paid * .5; if (v >= 900) return v;
       const stay = home.filter(f => !lostMine.has(f.id) && (at[f.id] === undefined || f.c.keywords.has('vigilance'))); return v - this.danger(stay, gone);
     };
-    const start = {}; for (const id of must) if (defenders.length) start[id] = defenders[0]; const none = rate(start); let best = { at: start, v: none };
+    const may = (id, d) => !only[id]?.length || only[id].some(k => String(k) === String(d)), aim = (id, d) => may(id, d) ? d : defenders.find(x => may(id, x)) ?? d;  // a goaded creature has to go for someone else
+    const start = {}; for (const id of must) if (defenders.length) start[id] = aim(id, defenders[0]); const none = rate(start); let best = { at: start, v: none };
     const climb = at => {
       let v = rate(at); for (let guard = 0; guard < 40 && this.ops < stop; guard++) {
-        let top = null; const seen = new Set(); for (const f of F) { const s = f.sig + '|' + at[f.id]; if (seen.has(s)) continue; seen.add(s); for (const d of [undefined, ...defenders]) { if (d === at[f.id] || d === undefined && must.includes(f.id) || this.ops > stop) continue; const n = { ...at }; if (d === undefined) delete n[f.id]; else n[f.id] = d; const x = rate(n); if (x > v + .05 && (!top || x > top.v)) top = { at: n, v: x }; } }
+        let top = null; const seen = new Set(); for (const f of F) { const s = f.sig + '|' + at[f.id]; if (seen.has(s)) continue; seen.add(s); for (const d of [undefined, ...defenders]) { if (d === at[f.id] || d === undefined && must.includes(f.id) || d !== undefined && !may(f.id, d) || this.ops > stop) continue; const n = { ...at }; if (d === undefined) delete n[f.id]; else n[f.id] = d; const x = rate(n); if (x > v + .05 && (!top || x > top.v)) top = { at: n, v: x }; } }
         if (!top) break; at = top.at; v = top.v;
       } if (v > best.v + .1) best = { at, v };
     };
-    if (F.length) { for (const d of defenders) climb(Object.fromEntries(F.map(f => [f.id, d]))); climb(start); }
+    if (F.length) { for (const d of defenders) climb(Object.fromEntries(F.map(f => [f.id, aim(f.id, d)]))); climb(start); }
     return { attacks: best.at, value: best.v, none };
   }
   /** The combat going on, once blocks are known. */
