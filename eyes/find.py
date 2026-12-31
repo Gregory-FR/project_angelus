@@ -250,8 +250,10 @@ def finish(lib, im, top, A, k, cards, owned, new):
     for h in cards:  # a card that's seen nearly whole lies on top: whatever peeks out from under it must do so outside its edges
         p = h["pieces"]; seen = (p > -1).sum()
         if seen >= 25 and (p > .5).sum() > .7 * seen: cv2.fillConvexPoly(owned, cv2.perspectiveTransform(CORNERS[None], h["top"])[0].astype("i4"), 1)
+    high, wide = im.shape[:2]; slack = wide * .004
+    def inside(h): q = cv2.perspectiveTransform(CORNERS[None], back @ h["top"])[0]; return (q > -slack).all() and (q < (wide + slack, high + slack)).all()  # a mere guess that sticks out of the picture is no card
     for _ in range(8):
-        mids = [mid(h) for h in cards]; hyp = [h for h in siblings(lib, gr, all_, new, owned) if all(np.linalg.norm(mid(h) - m) > 32 * k for m in mids)]; new = settle(hyp, top.shape, 7, owned, .42)
+        mids = [mid(h) for h in cards]; hyp = [h for h in siblings(lib, gr, all_, new, owned) if all(np.linalg.norm(mid(h) - m) > 32 * k for m in mids) and inside(h)]; new = settle(hyp, top.shape, 7, owned, .42)
         for h in new: h["way"] = back @ h["top"]
         cards = cards + new
         if not new: break
