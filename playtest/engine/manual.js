@@ -11,7 +11,7 @@ export const manualMethods = {
     const need = id => this.obj(+id) || fail('That card isn\'t there any more.');
     const onField = id => { const o = need(id); if (o.zone !== 'battlefield') fail('It isn\'t on the battlefield.'); return o; };
     switch (m.op) {
-      case 'place': { const o = need(m.id); o.pos = { x: +m.x, y: +m.y }; return; }
+      case 'place': { const o = need(m.id); o.pos = m.x == null ? null : { x: +m.x, y: +m.y }; return; }
       case 'move': {
         const ids = [].concat(m.id).map(Number); ids.forEach(need); if (!ZONES.includes(m.to)) fail('There is no such zone.');
         const names = ids.map(i => this.name(i)).join(', ');

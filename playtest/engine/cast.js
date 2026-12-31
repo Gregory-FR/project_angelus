@@ -218,7 +218,7 @@ export const castMethods = {
       void st; return true;
     }
     const nid = s.nextId++;
-    const o = s.objs[nid] = { id: nid, kind: 'ability', zone: 'stack', ability: a, name, controller: p, owner: p, source: id, ctx: { you: p, self: id, src: c, it: [], map: {} }, counters: {}, ts: s.ts++, ch: { ...c, id: nid, abilities: [], keywords: new Set(), controller: p } };
+    const o = s.objs[nid] = { id: nid, kind: 'ability', zone: 'stack', srcDef: this.obj(id).def, ability: a, name, controller: p, owner: p, source: id, ctx: { you: p, self: id, src: c, it: [], map: {} }, counters: {}, ts: s.ts++, ch: { ...c, id: nid, abilities: [], keywords: new Set(), controller: p } };
     s.zones.stack.push(nid); this.dirty();
     let effect = a.effect; if (effect?.modes) { effect = yield* this.pickModes(p, a, effect, nid, true); if (!effect) return back(); } o.effect = effect;
     const cost = a.cost || {};
@@ -241,6 +241,7 @@ export const castMethods = {
   costChoices(p, id, f, opt = {}) { return this.permanents(f, { you: p, self: id }).filter(c => c.controller === p && (!opt.untapped || !c.tapped)); },
   whyNotPayOther(p, id, c) {
     const o = this.obj(id), v = this.ch(id), me = this.player(p), enough = (list, n, w) => list.length < n ? w : null;
+    if (!o) return ['tap', 'untap', 'loyalty', 'loyaltyX', 'removeCounters', 'putCounters', 'discardSelf', 'sacSelf', 'exileSelf', 'exileSelfGrave', 'returnSelf'].some(k => c[k] !== undefined) ? 'It isn\'t there any more.' : null; // it was used up while paying
     if (c.tap && (o.tapped || v.sick)) return o.tapped ? 'It\'s already tapped.' : 'It has summoning sickness (302.6).';
     if (c.untap && (!o.tapped || v.sick)) return o.tapped ? 'It has summoning sickness (302.6).' : 'It isn\'t tapped.';
     if (typeof c.life === 'number' && me.life < c.life) return 'Not enough life.';

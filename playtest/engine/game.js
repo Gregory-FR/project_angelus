@@ -10,7 +10,7 @@ import { combatMethods } from './combat.js';
 import { manualMethods } from './manual.js';
 import { triggerMethods } from './triggers.js';
 
-const SHARED = new Set(['def', 'defs', 'ability', 'effect', 'ch', 'lki', 'src', 'trig', 'token', 'steps', 'mods', 'filter', 'card', 'sacrificed', 'castList']);
+const SHARED = new Set(['def', 'srcDef', 'defs', 'ability', 'effect', 'ch', 'lki', 'src', 'trig', 'token', 'steps', 'mods', 'filter', 'card', 'sacrificed', 'castList']);
 function clone(v, k) {
   if (v === null || typeof v !== 'object' || SHARED.has(k) && k !== 'token') return v;
   if (Array.isArray(v)) return v.map(x => clone(x));

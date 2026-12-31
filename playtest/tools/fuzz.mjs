@@ -4,10 +4,10 @@ import { loadAll } from './cards.mjs';
 import { makeDefs } from '../engine/oracle.js';
 import { Game } from '../engine/game.js';
 import { autoAnswer } from '../engine/auto.js';
+import { rng } from './rng.mjs';
 const games = +process.argv[2] || 100, from = +process.argv[3] || 1, any = process.argv.includes('--any');
 const pool = [...new Set(loadAll().values())].filter(c => c.cmd === 'legal' && !makeDefs(c)[0].types.includes('land') && (any || makeDefs(c).every(d => d.abilities.every(a => !a.unknown))));
 const BASIC = { W: 'plains', U: 'island', B: 'swamp', R: 'mountain', G: 'forest' };
-export function rng(seed) { let a = seed >>> 0; return () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t ^= t + Math.imul(t ^ t >>> 7, 61 | t); return ((t ^ t >>> 14) >>> 0) / 4294967296; }; }
 function check(g, total) {
   const s = g.s, seen = new Set();
   for (const p of s.players) for (const z of ['library', 'hand', 'graveyard']) for (const i of p[z]) { if (seen.has(i)) throw new Error(`card ${i} is in two places`); seen.add(i); const o = s.objs[i]; if (!o || o.zone !== z || o.owner !== p.i) throw new Error(`card ${i} is lost from ${z}`); }

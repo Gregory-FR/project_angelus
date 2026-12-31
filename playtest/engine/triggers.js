@@ -177,7 +177,7 @@ export const triggerMethods = {
   *putTrigger(t) {
     const s = this.s, a = t.ability; if (s.players[t.controller].lost) return;
     const id = s.nextId++, src = t.ch || {};
-    const o = { id, kind: 'ability', zone: 'stack', trigger: true, ability: a, name: t.name, controller: t.controller, owner: t.controller, source: t.source, ctx: { ...t.ctx }, cause: t.cause, key: t.key, extra: t.extra, counters: {}, ts: s.ts++, ch: { ...src, id, name: t.name, abilities: [], keywords: new Set(), types: src.types || [], subtypes: src.subtypes || [], colors: src.colors || [], controller: t.controller } };
+    const o = { id, kind: 'ability', zone: 'stack', trigger: true, srcDef: t.srcDef || this.obj(t.source)?.def || this.obj(s.moved[t.source])?.def, ability: a, name: t.name, controller: t.controller, owner: t.controller, source: t.source, ctx: { ...t.ctx }, cause: t.cause, key: t.key, extra: t.extra, counters: {}, ts: s.ts++, ch: { ...src, id, name: t.name, abilities: [], keywords: new Set(), types: src.types || [], subtypes: src.subtypes || [], colors: src.colors || [], controller: t.controller } };
     s.objs[id] = o; s.zones.stack.push(id);
     let effect = a.effect;
     if (effect?.modes) { const picked = yield* this.pickModes(t.controller, a, effect, id); if (!picked) { this.offStack(id); return; } effect = picked; o.effect = effect; }
