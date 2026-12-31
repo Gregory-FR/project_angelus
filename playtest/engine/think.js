@@ -136,7 +136,7 @@ export class Mind {
       if (a.kind === 'triggered' && a.trig?.on?.includes('enters') && a.trig.s?.self && a.effect && !a.unknown) {
         if (a.cond && (a.cond.c === 'evoked' || a.cond.c === 'kicked' && !kicked)) continue;
         if (a.effect.modes) { v += 2; continue; } const b = this.best(a.effect, { you, self: id, src, eye });
-        if (b) v += b.score; else if (a.effect.targets.some(t => t.min > 0 && t.filter && !t.other && !t.filter.other && !t.ctrl && !['opp', 'notyou'].includes(t.filter.ctrl) && t.filter.alts.some(x => x.types.includes('creature'))) && def.types.includes('creature')) { const m = a.effect.steps[0]; v -= m.do === 'damage' && src.toughness > (m.amount || 0) || !['damage', 'destroy', 'exile', 'toHand', 'sacrificeIt'].includes(m.do) ? 0 : this.worth(src) * (m.do === 'toHand' ? .7 : .9); }
+        if (b) v += b.score; else if (a.effect.targets.some(t => t.min > 0 && t.filter && !t.other && !t.filter.other && !t.ctrl && !['opp', 'notyou'].includes(t.filter.ctrl) && t.filter.alts.some(x => x.types.includes('creature'))) && def.types.includes('creature')) { const m = a.effect.steps[0]; v -= m.do === 'damage' && src.toughness > (m.amount || 0) || !['damage', 'destroy', 'exile', 'toHand', 'sacrificeIt'].includes(m.do) ? 0 : this.worth(src) * (m.do === 'toHand' ? .8 : 1.1); }
       }
       if (a.kind === 'static' && a.affects && typeof a.affects === 'object') { const l = g.permanents(a.affects, { you, self: id }); for (const m of a.mods) for (const c of l) if (c.types.includes('creature')) v += (c.controller === you ? 1 : -1) * ((typeof m.p === 'number' ? m.p * 1.1 : 0) + (typeof m.t === 'number' ? (c.toughness + m.t <= 0 ? -this.worth(c) : m.t * .6) : 0) + (m.add ? .4 : 0)); }
     }

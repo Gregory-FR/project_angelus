@@ -88,7 +88,7 @@ function rateSpell(g, m, a, when) {
   }
   if (!spell?.effect || spell.unknown) return null; // it would have to be done by hand
   if (def.abilities.some(b => b.unknown)) extra += 1; if (xs && !x) return null;
-  const b = best(g, m, spell.effect, { you: me, self: +id, src, x }, { source: +id, id: +id, def, zone: 'stack', x }); if (!b) return null; const k = moment(b.steps, m), price = k.boost ? 1.1 : k.counter ? 1.6 + (g.manaSources(me).length > 6 ? -.5 : 0) + .15 * mana : k.kill ? 1.1 + .42 * mana : .5 + .2 * mana, net = b.score - extra - (full ? price * .4 : price) - (o.zone === 'hand' ? 0 : -1);
+  const b = best(g, m, spell.effect, { you: me, self: +id, src, x }, { source: +id, id: +id, def, zone: 'stack', x }); if (!b) return null; const k = moment(b.steps, m), price = k.boost ? 1.1 : k.counter ? 3 + (g.manaSources(me).length > 6 ? -.5 : 0) + .15 * mana : k.kill ? 1.1 + .42 * mana : .5 + .2 * mana, net = b.score - extra - (full ? price * .4 : price) - (o.zone === 'hand' ? 0 : -1);
   if (when.answer) return instant && (k.counter || k.boost) ? { net, mana, now: true } : null; if (k.counter) return null;
   if (instant) { const combat = when.fight || when.before; if (k.boost && !k.kill) return combat && when.fight || b.score > 90 ? { net, mana, now: true } : when.main ? { net: .8, mana, now: false } : null; if (combat) return k.kill || k.boost ? { net, mana, now: true } : null; if (when.late) return { net: net + .3, mana, now: true }; return when.main ? { net, mana, now: k.kill && !k.slow || k.kill && when.first || b.score > 90 || full || g.s.turn < 0 || k.slow && !when.first && !g.opponents(me).length } : null; }
   return when.main ? { net, mana, now: true, early: k.kill || k.boost ? 2 : 1 } : null;
