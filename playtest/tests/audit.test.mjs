@@ -446,3 +446,18 @@ test('Mayhem Devil: the legend rule isn\'t a sacrifice; Mogg Fanatic\'s cost is 
 test('Cytoshape on an attacker: a copy of an animated land isn\'t a creature and leaves combat (506.4, ruling)', () => {
   const t = table([{ field: ['Inkmoth Nexus', 'Craw Wurm', ...L(2, 'Forest'), ...L(2, 'Island')], hand: ['Cytoshape'] }, {}]); t.use('Inkmoth Nexus', 1); flow(t); t.attack({ 'Craw Wurm': 'p1' }); const w = t.id('Craw Wurm'); t.cast('Cytoshape', 'Craw Wurm'); t.resolve(); if (t.q.what === 'copy') t.say('Inkmoth Nexus'); is(t.g.ch(w).types.includes('creature'), false); is(t.g.obj(w).attacking, null); t.until('main2'); is(t.life(1), 20); 
 });
+
+// ---------- who is "it"? ----------
+test('Phantasmal Bear is sacrificed when targeted, even by your own spell, and the spell fizzles', () => {
+  const t = table([{ field: ['Phantasmal Bear', 'Forest'], hand: ['Giant Growth'] }, {}]); t.cast('Giant Growth', 'Phantasmal Bear').resolve(); is(t.where('Phantasmal Bear'), 'graveyard'); is(t.where('Giant Growth'), 'graveyard');
+});
+test('Cowardice returns the target, not the spell', () => {
+  const t = table([{ field: ['Cowardice', 'Mountain'], hand: ['Lightning Bolt'] }, { field: ['Craw Wurm'] }]); t.cast('Lightning Bolt', 'Craw Wurm').resolve(); is(t.where('Craw Wurm'), 'hand'); is(t.where('Lightning Bolt'), 'graveyard');
+});
+test('Guilty Conscience hurts the creature that dealt the damage; Essence Sliver pays its controller', () => {
+  const t = table([{ field: ['Craw Wurm'] }, { field: ['Guilty Conscience > Craw Wurm', 'Serra Angel'] }]); t.attack({ 'Craw Wurm': 'p1' }).block({ 'Serra Angel': 'Craw Wurm' }).until('main2'); is(t.where('Craw Wurm'), 'graveyard');
+  const u = table([{ field: ['Essence Sliver'] }, { field: ['Llanowar Elves'] }]); u.attack({ 'Essence Sliver': 'p1' }).block({ 'Llanowar Elves': 'Essence Sliver' }).until('main2'); is(u.life(0), 23); is(u.life(1), 20);
+});
+test('Acolyte of the Inferno deals the damage itself, so its deathtouch and lifelink count', () => {
+  const t = table([{ field: ['Acolyte of the Inferno', 'Basilisk Collar > Acolyte of the Inferno'] }, { field: ['Craw Wurm'] }]); t.attack({ 'Acolyte of the Inferno': 'p1' }).block({ 'Craw Wurm': 'Acolyte of the Inferno' }); flow(t); is(t.where('Craw Wurm'), 'graveyard'); is(t.life(0), 22);
+});

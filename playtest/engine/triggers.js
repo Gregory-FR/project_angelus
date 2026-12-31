@@ -85,7 +85,7 @@ export const triggerMethods = {
         const r = subj(e.source, e.ch); if (!r.ok) return null;
         const p = isPlayer(e.to) ? num(e.to) : null;
         if (t.to === 'player' && p == null || t.to === 'opp' && (p == null || p === you) || t.to === 'you' && p !== you || t.to === 'creature' && (p != null || !this.ch(e.to)?.types.includes('creature'))) return null;
-        return { it: [p != null ? e.source : e.to], that: p ?? this.ch(e.to)?.controller, n: e.amount, perPlayer: e.to };
+        return { it: [t.to === 'creature' ? e.to : e.source], that: p ?? this.ch(e.to)?.controller, n: e.amount, perPlayer: e.to };
       }
       case 'damaged': { if (t.combat && !e.combat) return null; const r = subj(e.id, e.ch); return r.ok ? { ...it, n: e.amount } : null; }
       case 'damagedPlayer': return who(t.who, e.player, you) && (!t.combat || e.combat) ? { that: e.player, n: e.amount, it: [e.source] } : null;
@@ -100,7 +100,7 @@ export const triggerMethods = {
         if (t.targets && !(e.targets || []).some(k => t.targets.you ? k === 'p' + you : t.targets.self ? k === c.id : t.targets.attached ? k === this.obj(c.id)?.attachedTo : !isPlayer(k) && this.ch(k) && matches(t.targets.filter, this.ch(k), ctx))) return null;
         return { ...it, that: e.player };
       }
-      case 'targeted': { const r = subj(e.id, this.ch(e.id)); if (!r.ok) return null; if (t.by === 'spell' && !e.spell || t.by === 'ability' && e.spell || t.by === 'aura' && !e.aura) return null; if (t.ctrl === 'opp' && e.player === you || t.ctrl === 'you' && e.player !== you) return null; if (t.first && this.didThis('t' + e.id, 'targeted') > 1) return null; return { it: [e.by], that: e.player }; }
+      case 'targeted': { const r = subj(e.id, this.ch(e.id)); if (!r.ok) return null; if (t.by === 'spell' && !e.spell || t.by === 'ability' && e.spell || t.by === 'aura' && !e.aura) return null; if (t.ctrl === 'opp' && e.player === you || t.ctrl === 'you' && e.player !== you) return null; if (t.first && this.didThis('t' + e.id, 'targeted') > 1) return null; return { it: [t.ofSpell ? e.by : e.id], that: e.player }; }
       case 'gainLife': case 'loseLife': case 'draw': case 'scry': case 'surveil': case 'search': case 'shuffle': case 'monarch': case 'playerLost': case 'proliferate': case 'investigate': {
         if (!who(t.who, e.player, you)) return null;
         if (t.nth && e.nth !== t.nth || t.first && e.nth !== 1) return null;

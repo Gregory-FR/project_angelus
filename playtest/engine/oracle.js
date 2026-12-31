@@ -824,6 +824,8 @@ function ability(line, def, isSpell) {
       if ((q = rest.match(/ (?:This ability triggers only once each turn|Do this only once each turn)\.?$/i))) { limit = 1; rest = rest.slice(0, q.index); }
       const whole = SPECIALS.some(([re]) => re.test(rest));
       if (!whole && (q = rest.match(/^if ([^,]+), ([^]+)$/i))) { cond = parseCond(q[1]); const e = cond && parseEffect(cap(q[2])); return { kind: 'triggered', zone: cond?.c === 'inGraveyard' ? 'graveyard' : undefined, trig, cond, limit, condText: q[1], effect: e, effectText: q[2], text: line, unknown: !e || !cond }; }
+      if (trig.s?.self && /^it deals .*that creature/i.test(rest)) rest = '~' + rest.slice(2); // "it" and "that creature" are two different ones
+      if (trig.on?.includes('targeted') && /\bcounter (?:it|that)\b|that (?:spell|ability)/i.test(rest)) trig.ofSpell = true;
       const e = parseEffect(cap(rest));
       const grave = trig.self && trig.from === 'library' ? false : /~ from your graveyard/i.test(rest) && !trig.on?.some(o => ['dies', 'leaves'].includes(o)) || trig.on?.includes('cycle') && trig.self;
       return { kind: 'triggered', trig, limit, effect: e, effectText: rest, text: line, zone: grave ? 'graveyard' : trig.on?.includes('cast') && trig.self ? 'stack' : undefined, unknown: !e };
