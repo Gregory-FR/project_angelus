@@ -90,7 +90,7 @@ def plan(s, info):
 
 def game(s, info, W2, H2):
     """The frame of a game as a list of pictures in screen dots: {pic, x, y, from, to, move}. Life totals first, then bars."""
-    head = s["head"]; kind = head.get("frame", "none").lower(); who = script.players(head); k = W2 / 1920; fx, fy, fw, fh, side = overlay.FRAMES[kind]; out = []; ky = H2 / 1080
+    head = s["head"]; kind = head.get("frame", "none").lower(); who = script.players(head); k = W2 / 1920; fx, fy, fw, fh, home = overlay.FRAMES[kind]; out = []; ky = H2 / 1080
     if kind != "none":
         spots = [(fx + (14 if kind != "wide" else 40), 4, False), (fx + fw - (14 if kind != "wide" else 40), 4, True), (fx + (14 if kind != "wide" else 40), 976, False), (fx + fw - (14 if kind != "wide" else 40), 976, True)]; spots = [spots[0], spots[2]] if len(who) == 2 else spots
         for (name, colour, life), (x, y, right) in zip(who, spots):
@@ -105,8 +105,14 @@ def game(s, info, W2, H2):
     colours = {n: c for n, c, l in who}; live = []
     for c in s["cues"]:
         if not c["do"].get("bar") or c["do"].get("skip"): continue
-        d = c["do"]; a = max(0, c["time"] + d.get("shift", 0)); b = min(info["long"], d["until"] if isinstance(d.get("until"), float) else a + d.get("long", 4)); live = [x for x in live if x[1] > a + .3]; slot = next(i for i in range(9) if i not in [x[0] for x in live]); live.append((slot, b)); pic, stand = art(c["card"], bool(cards.find(c["card"]))) if c["card"] else (None, False)
-        y = d["at"][1] * 1080 if "at" in d else (fy + 90 if side == "right" else fy + fh * .68); y += slot * 142 * (1 if side == "right" else -1); out.append({"pic": overlay.bar(c["card"] or d.get("text", ""), d.get("text", "") if c["card"] else "", colours, pic, d.get("copies", 1), side, k), "x": (1920 if side == "right" else 0) * k, "y": y * ky, "anchor": side, "from": a, "to": b, "move": "bar", "line": c["line"], "stand": c["card"] if stand else None})
+        d = c["do"]; a = max(0, c["time"] + d.get("shift", 0)); b = min(info["long"], d["until"] if isinstance(d.get("until"), float) else a + d.get("long", 4)); side = home if "at" not in d or .4 < d["at"][0] < .6 else "left" if d["at"][0] < .5 else "right"; half = "" if "at" not in d or d.get("exact") or .4 < d["at"][1] < .6 else "top" if d["at"][1] < .5 else "bottom"; live = [x for x in live if x[1] > a + .3]; slot = next(i for i in range(9) if (side, half, i) not in [x[0] for x in live]); live.append(((side, half, slot), b)); pic, stand = art(c["card"], bool(cards.find(c["card"]))) if c["card"] else (None, False)
+        y = {"top": fy + 34, "bottom": fy + fh - 166}.get(half) if half else d["at"][1] * 1080 if "at" in d else (fy + 90 if side == "right" else fy + fh * .68); y += slot * 142 * (1 if half == "top" or not half and side == "right" else -1); many = d.get("copies", 1); count = many > 1 and d.get("over", 0) > 0; pic = overlay.bar(c["card"] or d.get("text", ""), d.get("text", "") if c["card"] else "", colours, pic, many, side, k, count); wide, tall = overlay.size(pic)
+        out.append({"pic": pic, "x": (1920 if side == "right" else 0) * k, "y": y * ky, "anchor": side, "from": a, "to": b, "move": "bar", "line": c["line"], "stand": c["card"] if stand else None, "wide": wide})
+        if count:
+            at = [a + .15 + d["over"] * i / (many - 1) for i in range(many)]
+            for i, t in enumerate(at):
+                end = at[i + 1] if i + 1 < many else b
+                if t < b - .1: q = overlay.count(i + 1, k); w, h = overlay.size(q); out.append({"pic": q, "x": (1920 if side == "right" else wide / k) * k - 26 * k - w / 2, "y": y * ky + tall / 2, "anchor": side, "from": t, "to": min(end, b), "move": "badge", "start": a, "end": b, "wide": wide, "w": w, "h": h})
     return out, tuple(round(v * f / 2) * 2 for v, f in ((fx, k), (fy, ky), (fw, k), (fh, ky)))
 
 
@@ -125,9 +131,10 @@ def make(s, out, height=None, fps=None, test=False):
     n = 1 + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"; keep = tempfile.TemporaryDirectory(); tmp = keep.name
     for i, o in enumerate(framed):  # life totals and bars
         a, long = o["from"], o["to"] - o["from"]; lbl = f"g{i}"; args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long:.3f}", "-i", o["pic"]]; f = f"[{n}:v]format=rgba"; n += 1; stand |= {o["stand"]} - {None} if o.get("stand") else set()
-        if o["move"] == "bump": z = "(1+0.22*sin(PI*min(1,t/0.45)))"; f += f",scale=w='2*trunc(iw*{z}/2)':h='2*trunc(ih*{z}/2)':eval=frame"
+        if o["move"] in ("bump", "badge"): z = f"(1+{.22 if o['move'] == 'bump' else .5}*sin(PI*min(1,t/{.45 if o['move'] == 'bump' else .3})))"; f += f",scale=w='2*trunc(iw*{z}/2)':h='2*trunc(ih*{z}/2)':eval=frame"
         g.append(f + f",setpts=PTS+{a:.3f}/TB[f{i}]"); x = f"{o['x']:.1f}" + ("-w" if o["anchor"] == "right" else ""); y = f"{o['y']:.1f}" + (f"-(h-{100 * W2 / 1920:.1f})/2" if o["move"] == "bump" else "")
         if o["move"] == "bar": e = f"(pow(max(0,1-(t-{a:.3f})/0.5),3)+pow(max(0,1-({o['to']:.3f}-t)/0.35),2))"; x += f"{'+' if o['anchor'] == 'right' else '-'}w*min(1,{e})"
+        if o["move"] == "badge": e = f"(pow(max(0,1-(t-{o['start']:.3f})/0.5),3)+pow(max(0,1-({o['end']:.3f}-t)/0.35),2))"; x = f"{o['x']:.1f}-w/2{'+' if o['anchor'] == 'right' else '-'}{o['wide']}*min(1,{e})"; y = f"{o['y']:.1f}-h/2"
         g.append(f"[{last}][f{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:enable='between(t,{a:.3f},{o['to'] - .001:.3f})'[{lbl}]"); last = lbl
     for i, o in enumerate(items):
         a, long = o["from"], o["to"] - o["from"]; X, Y, h = FX + o["x"] * FW, FY + o["y"] * FH, max(8, round(o["h"] * FH)); mv = o["move"]; fin = .01 if mv == "cut" else .12 if mv != "fade" else .4; fo = min(.25, long / 3); u = f"((t-{a:.3f})/0.4)"; lbl = f"b{i + 1}"; en = f"enable='between(t,{a:.3f},{o['to']:.3f})'"
