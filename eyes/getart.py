@@ -37,7 +37,7 @@ def one(r):
 
 if __name__ == "__main__":
     rows = index(); print(len(rows), "artworks", flush=True); n = bad = 0
-    with F.ThreadPoolExecutor(6) as ex:
+    with F.ThreadPoolExecutor(3) as ex:
         for j in F.as_completed([ex.submit(one, r) for r in rows]):
             try: n += j.result()
             except Exception as e: bad += 1; print(e, flush=True)
