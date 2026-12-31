@@ -2,21 +2,15 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
+import { snap, key } from './snap.mjs';
 import { table } from '../playtest/tests/helper.mjs';
 const story = (await import(pathToFileURL(resolve(process.argv[2])))).default, times = JSON.parse(readFileSync(process.argv[3])); // when each line starts and ends
 const t = table(story.players, {}), g = t.g, frames = []; let mark = null;
 
-function snap(note = {}) {
-  const cards = [];
-  for (const c of g.field().values()) { const o = g.obj(c.id); cards.push({ id: c.id, name: c.name, who: c.controller, tapped: !!o.tapped, token: !!o.token, land: c.types.includes('land'), creature: c.types.includes('creature'), pt: c.types.includes('creature') ? `${c.power}/${c.toughness}` : '', counters: { ...o.counters }, on: o.attachedTo ?? null, attacking: o.attacking ?? null }); }
-  const stack = g.s.zones.stack.map(i => { const o = g.obj(i); return { id: i, name: g.name(i), who: o.controller, card: o.kind === 'card' }; });
-  return { cards, stack, life: g.s.players.map(p => p.life), graves: g.s.players.map(p => p.graveyard.map(i => ({ id: i, name: g.obj(i).def.name }))), hands: g.s.players.map(p => p.hand.length), lost: g.s.players.map(p => !!p.lost), ...note };
-}
-const key = f => JSON.stringify([f.cards, f.stack, f.life, f.graves, f.lost]);
 // who dealt damage to whom since the last moment: for lunges and numbers
 let hits = []; const fire = g.fire.bind(g); g.fire = (events, before) => { for (const e of events) if (e.type === 'damage') hits.push({ from: e.source, name: e.ch?.name, to: e.to, n: e.amount, fight: !!e.combat }); return fire(events, before); };
 let line = -1, last = '';
-function keep(note) { const f = snap(note); const k = key(f); if (k === last && !note?.did) return; last = k; if (g.s.over) f.won = g.s.over.winner ?? null; if (hits.length) f.hits = hits; hits = []; frames.push({ line, ...f }); }
+function keep(note) { const f = snap(g, note); const k = key(f); if (k === last && !note?.did) return; last = k; if (g.s.over) f.won = g.s.over.winner ?? null; if (hits.length) f.hits = hits; hits = []; frames.push({ line, ...f }); }
 // Each thing that resolves becomes one moment
 const answer = g.answer.bind(g);
 const dull = q => (story.order && q.what === 'orderTriggers' ? story.order(t, q) : q.options).slice(0, q.what === 'orderTriggers' ? q.options.length : q.min ?? 1).map(o => o.key); // the answer to a question that doesn't matter

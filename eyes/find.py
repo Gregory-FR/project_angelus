@@ -134,21 +134,24 @@ def above(im, M, most=5200, near=()):
     return cv2.warpPerspective(im, A, size, flags=cv2.INTER_CUBIC), A, cv2.warpPerspective(np.full((h, w), 255, "u1"), A, size), k
 
 
+NY, NX, KNOWN = len(range(12, H - 46, 46)), len(range(12, W - 46, 46)), {}
+def tiles(p): return p[12:12 + NY * 46, 12:12 + NX * 46].reshape(NY, 46, NX, 46).transpose(0, 2, 1, 3).reshape(NY * NX, -1)
+
+
 def compare(ref, seen, mask):
-    """How well two pictures of a card agree, piece by piece: the share of clear pieces that agree and how many pieces. Light and colour casts don't matter."""
-    n = 0; good = 0; tot = []; a = cv2.GaussianBlur(ref, (0, 0), 2).astype("f4"); b = cv2.GaussianBlur(seen, (0, 0), 1).astype("f4"); s = 46
-    for y in range(12, H - s, s):
-        for x in range(12, W - s, s // 1):
-            p, q = a[y:y + s, x:x + s], b[y:y + s, x:x + s]
-            if mask[y:y + s, x:x + s].min() == 0: tot.append(-1); continue
-            p, q = p - p.mean(), q - q.mean(); u, v = p.std(), q.std()
-            tot.append(-1 if u <= 5 else float((p * q).mean() / (u * v)) if v > 2 else 0)  # -1: nothing to see on this piece
-    return np.array(tot)
+    """How well two pictures of a card agree, piece by piece, from 1 (the same) to -1. Exactly -1: nothing to see on this piece. Light and colour casts don't matter."""
+    at = (ref.ctypes.data, ref.shape)
+    if at not in KNOWN:
+        if len(KNOWN) > 4000: KNOWN.clear()
+        a = tiles(cv2.GaussianBlur(ref, (0, 0), 2).astype("f4")); a = a - a.mean(1, keepdims=True); KNOWN[at] = (a, np.sqrt((a * a).mean(1)), ref)
+    a, u, _ = KNOWN[at]; b = tiles(cv2.GaussianBlur(seen, (0, 0), 1).astype("f4")); b = b - b.mean(1, keepdims=True); v = np.sqrt((b * b).mean(1)); r = np.where(v > 2, (a * b).mean(1) / np.maximum(u * v, 1e-6), 0.0)
+    return np.where((tiles(mask).min(1) == 0) | (u <= 5), -1.0, r)
 
 
 def second(lib, im, M, found, most=5200, only=None):
     """Looks again from above. Every guess: {card, row, points, way (card to photo), top (card to view), pieces, k}"""
-    top, A, mask, k = above(im, M, most, near=found); mask = mask if only is None else cv2.bitwise_and(mask, cv2.warpPerspective(only, A, mask.shape[::-1])); g = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); g = cv2.createCLAHE(2.5, (12, 12)).apply(g); kp, d = cv2.SIFT_create(0, contrastThreshold=.012, edgeThreshold=15).detectAndCompute(g, cv2.erode(mask, np.ones((9, 9)))); P = np.float32([x.pt for x in kp]); an, sz = np.float32([x.angle for x in kp]), np.float32([x.size for x in kp]); m = lib.match(root(d), ratio=.92); hyp = []
+    top, A, mask, k = above(im, M, most, near=found); mask = mask if only is None else cv2.bitwise_and(mask, cv2.warpPerspective(only, A, mask.shape[::-1])); g = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); g = cv2.createCLAHE(2.5, (12, 12)).apply(g); box = cv2.boundingRect(cv2.findNonZero(mask)) if mask.any() else (0, 0, 32, 32); pad = 40; x0, y0 = max(0, box[0] - pad), max(0, box[1] - pad); part = np.s_[y0:box[1] + box[3] + pad, x0:box[0] + box[2] + pad]  # only the part where something may have changed
+    kp, d = cv2.SIFT_create(0, contrastThreshold=.012, edgeThreshold=15).detectAndCompute(g[part], cv2.erode(mask, np.ones((9, 9)))[part]); P = np.float32([(x.pt[0] + x0, x.pt[1] + y0) for x in kp]); an, sz = np.float32([x.angle for x in kp]), np.float32([x.size for x in kp]); m = lib.match(root(d), ratio=.92); hyp = []
     if not len(m): return hyp, top, k, A
     a, b = m[:, 0], m[:, 1]; r = sz[a] / (lib.Z[b] * k); ok = (r > .6) & (r < 1.7); a, b = a[ok], b[ok]; turn = np.radians(an[a] - lib.A[b]); own = lib.O[b]
     cs, sn = np.cos(turn), np.sin(turn); mid = lib.P[b] - [W / 2, H / 2]; ctr = P[a] - k * np.stack([cs * mid[:, 0] - sn * mid[:, 1], sn * mid[:, 0] + cs * mid[:, 1]], 1)  # where each pair says that the middle of the card is
@@ -218,7 +221,8 @@ def siblings(lib, g, mask, cards, owned):
     """Piles of the same card, as people lay out lands and tokens: looks beside every found card for a copy that peeks out by an edge, turned a little more or less."""
     new = []; cards = [h for h in cards if h["card"] in BASICS or "Token" in h["card"]]; m = 260; half = np.diag([.5, .5, 1.0])
     for h in cards:
-        ref = lib.grey[h["row"]]; rs = cv2.resize(ref, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA); rs = cv2.GaussianBlur(rs, (0, 0), 1); peaks = []
+        if h.get("calm") and "beside" in h: new += h["beside"]; continue  # nothing moved around it since the last time
+        mine = []; ref = lib.grey[h["row"]]; rs = cv2.resize(ref, None, fx=.5, fy=.5, interpolation=cv2.INTER_AREA); rs = cv2.GaussianBlur(rs, (0, 0), 1); peaks = []
         for turn in (0, -3, 3, 90, 87, 93, -90, -87, -93):
             c, n = np.cos(np.radians(turn)), np.sin(np.radians(turn)); R = np.array([[c, -n, W / 2 - c * W / 2 + n * H / 2], [n, c, H / 2 - n * W / 2 - c * H / 2], [0, 0, 1]]); S = h["top"] @ R; T = S @ np.array([[1, 0, -m], [0, 1, -m], [0, 0, 1.0]])
             view = cv2.warpAffine(g, (T @ np.diag([2, 2, 1.0]))[:2], (W // 2 + m, H // 2 + m), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_AREA); view = cv2.GaussianBlur(view, (0, 0), .8)
@@ -234,7 +238,8 @@ def siblings(lib, g, mask, cards, owned):
             for sx, sy in ((0, 0), (-3, 0), (3, 0), (0, -3), (0, 3)):  # to the dot
                 b = a @ np.array([[1, 0, sx], [0, 1, sy], [0, 0, 1.0]]); seen = cv2.warpAffine(g, b[:2], (W, H), flags=cv2.WARP_INVERSE_MAP | cv2.INTER_AREA); mm = cv2.warpAffine(mask, b[:2], (W, H), flags=cv2.WARP_INVERSE_MAP); c = compare(ref, seen, mm)
                 if best is None or (c > .6).sum() > best[0]: best = ((c > .6).sum(), b, c)
-            new.append({"card": h["card"], "row": h["row"], "points": 0, "top": best[1], "pieces": best[2], "pile": True})
+            mine.append({"card": h["card"], "row": h["row"], "points": 0, "top": best[1], "pieces": best[2], "pile": True})
+        h["beside"] = mine; new += mine
     return new
 
 
@@ -281,7 +286,7 @@ class Eye:
         return np.diag([np.sqrt(x[0]), np.sqrt(x[1]), 1]) @ F
     def look(s, im):
         cv2.setRNGSeed(1)
-        soft = cv2.GaussianBlur(im, (0, 0), 1.5).astype("i2"); wide = max(im.shape)
+        soft = cv2.GaussianBlur(im, (0, 0), 1.5).astype("i2"); wide = max(im.shape); before = list(s.cards)
         if s.M is None:
             g = cv2.createCLAHE(2.5, (12, 12)).apply(cv2.cvtColor(im, cv2.COLOR_BGR2GRAY)); best = []
             for k in (1, 2, 3):
@@ -302,6 +307,7 @@ class Eye:
                 elif f < .6: again.append((h, f)); only |= m * 255  # most of it is as it was: it's probably still there
                 else: only |= m * 255
             s.cards = keep
+            for h in keep: q = cv2.perspectiveTransform(CORNERS[None], h["way"])[0]; c = q.mean(0); m = np.zeros(d.shape, "u1"); cv2.fillConvexPoly(m, ((q - c) * 2.6 + c).astype("i4"), 1); h["calm"] = not (d & m).any()
             if not d.any(): return s.cards + s.held
             s.held = [h for h in s.held if d[quad(h, d.shape) > 0].mean() < .03]
             only = cv2.dilate(only, np.ones((n * 2 + 1, n * 2 + 1)))
@@ -318,6 +324,11 @@ class Eye:
             for h in settle([h for h in hyp if h["points"] >= 12], top.shape, 20, None, .42)[:2]:
                 if (h["pieces"] > .6).sum() >= .3 * (h["pieces"] > -1).sum(): h["held"] = True; s.held.append(h)
         for h in s.held: m = quad(h, im.shape[:2]) > 0; s.cards = [c for c in s.cards if c["score"] > 60 or not m[tuple(int(v) for v in np.clip(cv2.perspectiveTransform(CORNERS[None], c["way"])[0].mean(0)[::-1], 0, np.array(m.shape) - 1))]]  # a guess made from a piece of it
+        if s.held:  # what lies under a card that's held up is still there
+            over = np.max([quad(h, im.shape[:2]) for h in s.held], 0); mid = lambda c: cv2.perspectiveTransform(CORNERS[None], c["way"])[0].mean(0); wd = lambda c: np.linalg.norm(np.subtract(*cv2.perspectiveTransform(CORNERS[None], c["way"])[0][:2]))
+            for c in before:
+                m = quad(c, im.shape[:2])
+                if not c.get("held") and m.any() and over[m > 0].mean() > .2 and all(np.linalg.norm(mid(c) - mid(x)) > wd(c) * .3 for x in s.cards): s.cards.append(c)
         return s.cards + s.held
 
 

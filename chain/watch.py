@@ -38,6 +38,7 @@ def sort(found, shape, table):
     flat = cv2.getPerspectiveTransform(np.float32(table.get("corners", [[0, 0], [1, 0], [1, 1], [0, 1]])) * np.float32([W, H]), np.float32([[0, 0], [W, 0], [W, H], [0, H]])); quads = [cv2.perspectiveTransform(cv2.perspectiveTransform(find.CORNERS[None], h["way"]), flat)[0] for h in found]; usual = np.median([size(q) for q in quads]) if quads else 1
     for h, q in zip(found, quads):
         x, y = q.mean(0) / (W, H); d = q[0] - q[3]; turn = np.degrees(np.arctan2(d[0], -d[1]))  # 0: its top points up
+        if not (0 < x < 1 and 0 < y < 1) and h["score"] < 25: continue  # half a guess, off the edge of the picture
         if h.get("held") or size(q) > usual * 1.25: big.append(h["card"]); continue
         far = lambda s: max(s["x"] - x, x - s["x"] - s["w"], 0) + max(s["y"] - y, y - s["y"] - s["h"], 0); who = min(range(len(table["seats"])), key=lambda i: far(table["seats"][i])); s = table["seats"][who]; turn = (turn - s["turn"] + 180) % 360 - 180
         if "pile" in s and abs(x - s["pile"][0]) < s["pile"][2] and abs(y - s["pile"][1]) < s["pile"][3]: piles[who].append(h["card"]); continue
