@@ -158,7 +158,7 @@ export const effectMethods = {
   *howManyCounters({ ch, kind, n, entering, cost, by, turn }, field = this.field()) {
     if (n > 0 && ch.rules?.some(r => r.rule === 'no counters' && (r.by === '*' || r.by === kind))) { this.log(`${ch.name} can't have ${kind} counters put on it.`, { rule: '614.17' }); return 0; }
     const opts = [];
-    if (!cost) for (const [id, v] of field) v.abilities.forEach((a, i) => { if (a.kind === 'replacement' && a.r === 'counters' && a.s && (a.counter === '*' || a.counter === kind) && !(turn && a.effectOnly) && (!a.by || (a.by === 'you') === ((by ?? ch.controller) === v.controller)) && (a.s.self ? id === ch.id : matches(a.s.filter, ch, { you: v.controller, self: id }))) opts.push({ key: `${id}/${i}`, id, label: v.name, text: a.text, a }); });
+    for (const [id, v] of field) v.abilities.forEach((a, i) => { if (a.kind === 'replacement' && a.r === 'counters' && a.s && (a.counter === '*' || a.counter === kind) && !((turn || cost) && a.effectOnly) && (!a.by || (a.by === 'you') === ((by ?? ch.controller) === v.controller)) && (a.s.self ? id === ch.id : matches(a.s.filter, ch, { you: v.controller, self: id }))) opts.push({ key: `${id}/${i}`, id, label: v.name, text: a.text, a }); });
     if (!opts.length || n <= 0) return n;
     let left = opts;
     while (left.length) { // the controller of the affected object chooses, one at a time (616.1)

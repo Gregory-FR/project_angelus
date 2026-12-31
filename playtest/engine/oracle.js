@@ -602,7 +602,7 @@ export function parseCost(s) {
     } else if ((m = t.match(/^([+−–-])?(\d+|X)$/))) { if (m[2] === 'X') c.loyaltyX = m[1] === '+' ? 1 : -1; else c.loyalty = (m[1] && m[1] !== '+' ? -1 : 1) * m[2]; }
     else if (/^sacrifice ~$/i.test(t)) c.sacSelf = true;
     else if ((m = t.match(/^remove all (\S+) counters from ~$/i))) c.removeAll = m[1].toLowerCase();
-    else if ((m = t.match(/^exile an? (.+ you control)$/i))) { const f = parseFilter(m[1]); if (!f || f.card) return null; c.exilePerm = f; }
+    else if ((m = t.match(/^exile an? (.+ you control)$/i))) { const f = parseFilter(m[1]); if (!f || f.card || f.spell) return null; c.exilePerm = f; }
     else if ((m = t.match(/^sacrifice (\w+) (.+)$/i)) && toNumber(m[1]) != null) { const f = parseFilter((/^another$/i.test(m[1]) ? 'another ' : '') + m[2]); if (!f) return null; (c.sac ||= []).push({ n: toNumber(m[1]), filter: f, text: t }); }
     else if ((m = t.match(/^sacrifice another (.+)$/i))) { const f = parseFilter('another ' + m[1]); if (!f) return null; (c.sac ||= []).push({ n: 1, filter: f, text: t }); }
     else if ((m = t.match(/^pay (\d+|X) life$/i))) c.life = m[1] === 'X' ? 'x' : +m[1];
