@@ -97,3 +97,11 @@ dialog label{display:grid;gap:3px;font-size:15px;color:var(--pen2)}dialog input,
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 #arrows path.atk{stroke:var(--go);stroke-dasharray:12 7}#arrows path.blk{stroke:#7fe0ff}#arrows #tipatk path{fill:var(--go)}#arrows #tipblk path{fill:#7fe0ff}
 #arrows .tag rect{fill:var(--go)}#arrows .tag.blk rect{fill:#7fe0ff}#arrows .tag text{font:800 14px "Alegreya Sans",sans-serif;text-anchor:middle;fill:#14201f}
+
+/* Wide screens: the log and the stack have their own column, so nothing covers the table. */
+@media(min-width:1200px){body.rail #table{margin-inline-end:350px}body.rail #side{inset-inline:auto 0;width:350px;top:var(--top,64px);bottom:var(--bar,58px);border-inline-start:2px solid var(--mat)}body.rail #stack{inset-inline-end:8px;top:calc(var(--top,64px) + 8px);width:334px;max-height:calc(100dvh - var(--top,64px) - var(--bar,58px) - 60px)}}
+#side .grip{cursor:default}
+#names{display:grid;gap:10px}
+/* A tap on its title folds the stack down to what resolves next. */
+#stack .grip h2::after{content:"";display:inline-block;margin-inline-start:9px;border:6px solid transparent;border-block-start-color:var(--pen2);translate:0 3px}
+#stack.small #ahead,#stack.small #stack-who,#stack.small .item:not(.next){display:none}#stack.small .grip h2::after{rotate:-90deg;translate:0 -1px}#stack.small #stack-items{padding-block-end:12px}

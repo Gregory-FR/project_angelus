@@ -20,4 +20,5 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 - **All cards:** about 43% need no hand at all. The rest say so and give you a "by hand" step.
 - **Not built yet, and the card says so:** banding, morph and other face-down casting, controlling another player's turn, cards from outside the game.
 - **Random games:** `node tools/fuzz.mjs 60 1 --hard list.txt` plays games full of awkward cards and checks that no card is lost.
-- **Next:** dragging tests in a real browser, a smarter automatic player, then recognising triggers in videos.
+- **Real browser:** `python3 tools/build.py && node tools/shoot.cjs tests/table.scene.cjs /tmp/shots` drags cards, opens menus and answers boxes with a real pointer (15 checks).
+- **Next:** a smarter automatic player, then recognising triggers in videos.

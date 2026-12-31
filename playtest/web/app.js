@@ -79,12 +79,14 @@ function draw() {
   const hand = el(`<div id="hand" data-zone="hand" data-owner="${ui.view}" aria-label="Hand"></div>`); for (const id of s.players[ui.view].hand) hand.append(cardEl(id));
   for (const id of [...s.zones.command, ...s.zones.exile, ...s.players[ui.view].graveyard]) if (q?.player === ui.view && q.kind === 'priority' && q.actions.some(a => a.id === id)) hand.append(cardEl(id));
   $('#table').replaceChildren(foes, seat(ui.view, true), hand);
-  fit(); drawStack(); drawBar(); drawLog(); arrows(); hidePreview();
+  rail(); fit(); drawStack(); drawBar(); drawLog(); arrows(); hidePreview();
   if (!matchMedia('(prefers-reduced-motion:reduce)').matches) for (const e of document.querySelectorAll('#table .card')) { const a = old.get(e.dataset.card); if (!a) continue; const b = e.getBoundingClientRect(), x = a.left - b.left, y = a.top - b.top; if (Math.abs(x) + Math.abs(y) > 8) e.animate([{ translate: `${x}px ${y}px` }, { translate: '0 0' }], { duration: 260, easing: 'ease-out' }); }
 }
 /** Cards get as big as the space allows. */
-function fit() { for (const f of document.querySelectorAll('.field')) { let w = innerWidth < 900 ? 84 : 168; f.style.setProperty('--card', w + 'px'); while (w > 40 && f.scrollHeight > f.clientHeight + 1) f.style.setProperty('--card', (w -= 6) + 'px'); } }
+function fit() { for (const f of document.querySelectorAll('.field')) { let w = innerWidth < 900 ? 84 : 136; f.style.setProperty('--card', w + 'px'); while (w > 40 && f.scrollHeight > f.clientHeight + 1) f.style.setProperty('--card', (w -= 6) + 'px'); } }
 const thumb = (def, ch) => { const p = picture(def, 'art_crop'); return `<span class="thumb">${p ? `<img src="${p}" alt="">` : shape(ch?.types)}</span>`; };
+/** "You gains" -> "You gain". */
+const youSay = t => t.replace(/^(By hand: )?You (\w+)/, (_, h, v) => (h || '') + 'You ' + (v === 'has' ? 'have' : v === 'is' ? 'are' : /(ss|sh|ch|x|o)es$/.test(v) ? v.slice(0, -2) : /ies$/.test(v) ? v.slice(0, -3) + 'y' : v.replace(/s$/, '')));
 const tidy = (t, n) => pips(String(t || '').replaceAll('~', n));
 function drawStack() {
   const g = G(), s = g.s, st = s.zones.stack, box = $('#stack'); box.hidden = !st.length; $('#stack-n').textContent = `${st.length} ${st.length === 1 ? 'thing' : 'things'}`;
@@ -112,7 +114,7 @@ function arrows() {
   for (const c of g.field().values()) for (const a of g.obj(c.id).blocking || []) go(at(c.id), at(a), 'blk'); for (const [b, a] of Object.entries(ui.blocks)) for (const x of [].concat(a)) go(at(b), at(x), 'blk'); if (g.s.players.length > 2) { for (const [a, d] of Object.entries(ui.attacks)) go(at(a), at(d), 'atk'); for (const c of g.field().values()) if (g.obj(c.id).attacking != null) go(at(c.id), at(String(g.obj(c.id).attacking)), 'atk'); }
   $('#arrows g').innerHTML = out.join('');
 }
-function drawLog() { const g = G(), l = $('#log'); if ($('#side').hidden) return; l.replaceChildren(...g.s.log.slice(-250).map(e => { const t = e.secret === ui.view && !auto.has(e.secret) ? e.secretText : e.text; const li = el(`<li class="${e.big ? 'big' : e.trigger ? 't' : e.manual ? 'm' : ''}"></li>`); li.innerHTML = tidy(t, ''); return li; })); l.scrollTop = 1e9; }
+function drawLog() { const g = G(), l = $('#log'); if ($('#side').hidden) return; l.replaceChildren(...g.s.log.slice(-250).map(e => { const t = e.secret === ui.view && !auto.has(e.secret) ? e.secretText : e.text; const li = el(`<li class="${e.big ? 'big' : e.trigger ? 't' : e.manual ? 'm' : ''}"></li>`); li.innerHTML = tidy(youSay(t), ''); return li; })); l.scrollTop = 1e9; }
 
 // ---------- what is being asked ----------
 const btn = (t, f, c = '') => { const b = el(`<button type="button" class="${c}"></button>`); b.innerHTML = pips(t); b.onclick = f; return b; };
@@ -127,6 +129,7 @@ function drawBar() {
   } else if (q.kind === 'pay') { $('#ask').innerHTML = pips(`${q.title}: ${q.cost}`); cancel(); if (q.auto) a.append(btn('Pay for me', () => send({ auto: true }), 'alt')); if (q.actions.some(x => x.key === 'pay')) a.append(btn('Pay', () => send({ do: 'pay' }))); }
   else if (q.kind === 'choose') choosing(q, a, cancel);
   else if (q.kind === 'number') { const i = el(`<input id="num" type="number" min="${q.min}" max="${q.max}" value="${ui.num ?? (q.what === 'x' ? Math.min(q.max, 98) : q.min)}" aria-label="Number">`), ok = () => send({ n: Math.trunc(+i.value) }); i.onkeydown = e => e.key === 'Enter' && ok(); cancel(); a.append(i, btn('OK', ok)); i.select(); }
+  else if (q.kind === 'name') nameBox(q);
   else if (q.kind === 'split') { a.append(btn('Divide', () => splitBox(q))); splitBox(q); }
   else if (q.kind === 'attack') { const all = () => { q.attackers.forEach(o => { ui.attacks[o.id] = q.defenders[0].key; }); draw(); }, n = Object.keys(ui.attacks).length; $('#ask').textContent = n ? (q.defenders.length > 1 ? 'Click an attacker again to change whom it attacks' : `${n} attacking`) : 'Click the creatures that attack'; a.append(btn('All', all, 'alt'), btn(n ? 'Attack' : 'No attack', () => send({ attacks: ui.attacks }))); }
   else if (q.kind === 'block') { const n = Object.keys(ui.blocks).length; $('#ask').textContent = ui.blocker ? `Now click the attacker that ${g.name(ui.blocker)} blocks` : 'Click a blocker, then the attacker it blocks'; a.append(btn('Clear', () => { ui.blocks = {}; ui.blocker = null; draw(); }, 'alt'), btn(n ? 'Block' : 'No blocks', () => { ui.blocker = null; send({ blocks: ui.blocks }); })); }
@@ -163,6 +166,7 @@ function gridBox(q) {
   }; paint();
 }
 function listBox(q) { const f = openPop(`<h2>${esc(q.title)}</h2><ol class="trigs"></ol><div class="acts"></div>`), ol = f.querySelector('ol'), ac = f.querySelector('.acts'); const paint = () => { ol.replaceChildren(...q.options.map(o => { const b = el(`<li><button type="button" class="item ${ui.sel.includes(o.key) ? 'on' : ''}"><div><b>${pips(o.label)}</b>${o.text ? `<p>${pips(o.text)}</p>` : ''}</div></button></li>`); b.firstChild.onclick = () => { toggle(o.key); if (q.max === 1) { const p = ui.sel; popEnd(); send({ pick: p }); } else paint(); }; return b; })); ac.replaceChildren(...(q.cancel ? [btn('Cancel', () => { popEnd(); send({ cancel: true }); })] : []), ...(q.max > 1 || !q.min ? [btn('Done', () => { const p = ui.sel; popEnd(); send({ pick: p }); }, 'main')] : [])); }; paint(); }
+function nameBox(q) { const f = openPop(`<h2>${esc(q.title)}</h2><p>Type any card name. The list helps with cards you've seen.</p><div id="names"><input id="name" list="seen" autocomplete="off" aria-label="Card name"><datalist id="seen">${q.suggest.map(n => `<option value="${esc(n)}">`).join('')}</datalist></div><p class="bad"></p><div class="acts"><button type="button" class="main">Name it</button></div>`), i = f.querySelector('#name'), ok = () => { const n = i.value.trim(), c = known(n); if (!c) { f.querySelector('.bad').textContent = n ? `I don't know a card called ${n}.` : 'Type a card name.'; return; } popEnd(); send({ name: c.split(' // ').find(h => h.toLowerCase() === n.toLowerCase()) || c.split(' // ')[0] }); }; f.querySelector('.main').onclick = ok; i.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); ok(); } }; i.focus(); }
 function splitBox(q) { const v = q.suggest || Object.fromEntries(q.options.map((o, i) => [o.key, i ? 1 : q.total - q.options.length + 1])), f = openPop(`<h2>${esc(q.title)}</h2><div class="split">${q.options.map(o => `<label>${esc(o.label)}${o.lethal !== undefined ? ` (${o.lethal} is lethal)` : ''}<input id="sp-${o.key}" type="number" min="0" value="${v[o.key] || 0}"></label>`).join('')}</div><div class="acts"><button type="button" class="main">Done</button></div>`); f.querySelector('.main').onclick = () => { const s = Object.fromEntries(q.options.map(o => [o.key, Math.trunc(+f.querySelector(`#sp-${o.key}`).value) || 0])); if (send({ split: s })) popEnd(); }; }
 
 // ---------- pointing, clicking, dragging ----------
@@ -170,21 +174,21 @@ let drag = null;
 document.addEventListener('pointerdown', e => {
   if (e.button || e.target.closest('dialog,#menu')) return; hideMenuUnless(e);
   const c = e.target.closest('#table .card'), grip = e.target.closest('.grip');
-  if (grip && !e.target.closest('button')) { const b = grip.parentElement, r = b.getBoundingClientRect(); drag = { box: b, dx: e.clientX - r.left, dy: e.clientY - r.top }; return; }
+  if (grip && !e.target.closest('button')) { const b = grip.parentElement, r = b.getBoundingClientRect(); drag = { box: b, x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top }; return; }
   if (c) { drag = { id: +c.dataset.id, el: c, x: e.clientX, y: e.clientY }; if (e.pointerType === 'touch') drag.hold = setTimeout(() => { if (drag && !drag.on) { const d = drag; drag = null; cardMenu(d.id, d.x, d.y); } }, 480); }
 });
 document.addEventListener('pointermove', e => {
-  if (!drag) return; if (drag.box) { drag.box.style.inset = `${Math.max(0, Math.min(innerHeight - 60, e.clientY - drag.dy))}px auto auto ${Math.max(0, Math.min(innerWidth - 80, e.clientX - drag.dx))}px`; arrows(); return; }
+  if (!drag) return; if (drag.box) { if (!drag.on && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 6) return; drag.on = true; drag.box.style.inset = `${Math.max(0, Math.min(innerHeight - 60, e.clientY - drag.dy))}px auto auto ${Math.max(0, Math.min(innerWidth - 80, e.clientX - drag.dx))}px`; arrows(); return; }
   if (!drag.on) { if (Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < 8) return; clearTimeout(drag.hold); hidePreview(); drag.on = true; const r = drag.el.getBoundingClientRect(); drag.gx = drag.x - r.left; drag.gy = drag.y - r.top; drag.ghost = drag.el.cloneNode(true); drag.ghost.style.cssText += `;position:fixed;z-index:45;pointer-events:none;width:${drag.el.offsetWidth}px;opacity:.92;margin:0;left:0;top:0;transition:none`; document.body.append(drag.ghost); drag.el.style.opacity = .3; }
   drag.ghost.style.translate = `${e.clientX - drag.gx}px ${e.clientY - drag.gy}px`; const z = zoneAt(e); document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); z?.el.classList.add('drop');
 });
 const zoneAt = e => { const t = document.elementsFromPoint(e.clientX, e.clientY); for (const x of t) { const p = x.closest('.pile'); if (p) return { el: p, zone: p.dataset.pile, owner: +p.dataset.owner }; const s = x.closest('#stack'); if (s) return { el: s, zone: 'stack' }; const z = x.closest('[data-zone]'); if (z) return { el: z, zone: z.dataset.zone, owner: +z.dataset.owner }; } return null; };
-document.addEventListener('pointerup', e => { const d = drag; drag = null; if (!d) return; clearTimeout(d.hold); if (d.box) return; if (!d.on) return clickCard(d.id, e); d.ghost.remove(); d.el.style.opacity = ''; document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); const z = zoneAt(e); if (z) dropCard(d, z, e); });
+document.addEventListener('pointerup', e => { const d = drag; drag = null; if (!d) return; clearTimeout(d.hold); if (d.box) { if (!d.on && d.box.id === 'stack') { d.box.classList.toggle('small'); arrows(); } return; } if (!d.on) return clickCard(d.id, e); d.ghost.remove(); d.el.style.opacity = ''; document.querySelectorAll('.drop').forEach(x => x.classList.remove('drop')); const z = zoneAt(e); if (z) dropCard(d, z, e); });
 document.addEventListener('pointercancel', () => { if (drag?.ghost) { drag.ghost.remove(); drag.el.style.opacity = ''; } clearTimeout(drag?.hold); drag = null; });
 function dropCard(d, z, e) {
   const g = G(), o = g.obj(d.id), q = Q(); if (!o) return; const r = z.el.getBoundingClientRect(), x = Math.round(Math.max(0, Math.min(94, (e.clientX - d.gx - r.left) / r.width * 100)) * 10) / 10, y = Math.round(Math.max(0, Math.min(80, (e.clientY - d.gy - r.top) / r.height * 100)) * 10) / 10;
   if (z.zone === o.zone && z.zone === 'battlefield' && z.owner === g.ch(o.id).controller) return by({ op: 'place', id: o.id, x, y });
-  if (z.zone === o.zone && z.zone !== 'battlefield') return;
+  if (z.zone === o.zone && z.zone !== 'battlefield') return; if (z.zone === o.zone) return by({ op: 'control', id: o.id, player: z.owner });
   const move = () => by({ op: 'move', id: o.id, to: z.zone, ...(z.zone === 'battlefield' ? { controller: z.owner } : {}) });
   if (z.zone === 'battlefield' && ['hand', 'command', 'graveyard', 'exile'].includes(o.zone) || z.zone === 'stack' && o.zone === 'hand') {
     const a = q?.kind === 'priority' && q.player === ui.view ? q.actions.filter(a => a.id === o.id && ['play', 'cast'].includes(a.type)) : [];
@@ -247,7 +251,7 @@ let tt; function toast(t, label, f) { const x = $('#toast'); x.replaceChildren(e
 
 // ---------- starting, saving ----------
 $('#b-undo').onclick = () => { if (!S) return; clearTimeout(timer); const r = G().record; let n = 1; if (auto.size) { while (n < r.length) { S.undo(1); const d = Q(); if (d && !auto.has(d.player) && !boring(d)) break; n++; } } else { S.undo(1); while (G().record.length && Q()?.kind === 'priority' && boring(Q())) S.undo(1); } ui.sel = []; ui.attacks = {}; ui.blocks = {}; ui.stop = null; popEnd(); keep(); if (!ui.lock && Q() && !auto.has(Q().player)) ui.view = Q().player; draw(); };
-const showLog = on => { $('#side').hidden = !on; $('#b-log').setAttribute('aria-expanded', on); drawLog(); }; $('#b-log').onclick = () => showLog($('#side').hidden); $('#log-close').onclick = () => showLog(false);
+const showLog = on => { $('#side').hidden = !on; $('#b-log').setAttribute('aria-expanded', on); if (S) draw(); else rail(); }; $('#b-log').onclick = () => showLog($('#side').hidden); $('#log-close').onclick = () => showLog(false);
 $('#b-menu').onclick = e => { const o = S ? [btn('Copy this game', async () => { hideMenu(); try { await navigator.clipboard.writeText(saved()); toast('Copied. Paste it to Claude and it can replay exactly this game.'); } catch { form('Copy this text', [['t', 'The whole game', saved(), true]], () => {}); } }), btn(ui.always ? 'Stop asking at every step' : 'Ask me at every step', () => { ui.always = !ui.always; hideMenu(); next(); })] : []; menuAt(innerWidth - 290, 54, [btn('New game', setup), btn('Open a copied game', () => form('Open a copied game', [['t', 'Paste it here', '', true]], v => openGame(v.t).catch(x => toast(x.message)), 'Open')), ...o]); };
 async function openGame(t) { const d = JSON.parse(t); await loadCards(d.setup.players.flatMap(p => [...p.deck, ...p.commanders || []])); S = Session.load(t, find); auto = new Set(d.auto || []); ui = { sel: [], blocks: {}, attacks: {}, view: Q()?.player ?? 0 }; next(); }
 async function begin(players, opts = {}) {
@@ -262,7 +266,9 @@ async function setup() {
   f.querySelector('.no')?.addEventListener('click', popEnd);
   f.querySelector('.main').onclick = async () => { const bad = []; const ps = [...box.children].map((_, i) => { const k = f.querySelector('#d' + i).value, own = k === 'own', r = readDeck(own ? f.querySelector('#t' + i).value : DECKS[k].list, known); if (r.bad.length) bad.push(`Not found: ${r.bad.slice(0, 5).join(', ')}`); if (r.main.length < 7) bad.push(`Player ${i + 1} needs at least seven cards.`); return { name: f.querySelector('#n' + i).value || `Player ${i + 1}`, deck: r.main, commanders: own ? r.commanders : DECKS[k].commander ? [DECKS[k].commander] : [], computer: !!f.querySelector('#c' + i).value }; }); if (bad.length) { f.querySelector('.bad').textContent = bad.join(' '); return; } popEnd(); await begin(ps).catch(e => toast(e.message)); };
 }
-addEventListener('resize', () => { if (S) { fit(); arrows(); } }); $('#pop').addEventListener('cancel', e => { if ($('#pop').dataset.q || !S) e.preventDefault(); });
+function rail() { const r = document.documentElement.style; document.body.classList.toggle('rail', !$('#side').hidden && innerWidth >= 1200); r.setProperty('--top', $('header').offsetHeight + 'px'); r.setProperty('--bar', $('#bar').offsetHeight + 'px'); }
+if (innerWidth >= 1200) $('#side').hidden = false; rail();
+addEventListener('resize', () => { rail(); if (S) { fit(); arrows(); } }); $('#pop').addEventListener('cancel', e => { if ($('#pop').dataset.q || !S) e.preventDefault(); });
 window.angelus = { begin, openGame, get session() { return S; }, send, draw, ui, readDeck, DECKS };
 try {
   await loadNames(); await tryPictures('ce711943-c1a1-43a0-8b89-8d169cfb8e06'); let old = null; try { old = localStorage.getItem('angelus-game'); } catch { /* none kept */ }
