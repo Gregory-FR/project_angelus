@@ -2,6 +2,7 @@
   "series": "Do you know the combo?",
   "title": "Ratadrabik + Boromir",
   "size": [1080, 1920], "fps": 30,
+  "pictures": {"ratadrabik": "9315812d-03e8-4eb4-a693-e7adf281f7fb", "boromir": "f6bc3720-2892-4dda-8f30-079a1ac8e1e2", "zulaport": "c43609fb-3cee-44e0-98d0-3ecaba1d5767"},
   "lines": [
     {"id": "hook",      "text": "Do you know the combo?", "pause": 0.35},
     {"id": "names",     "text": "Ratadrabik of Urborg, and Boromir, Warden of the Tower.", "pause": 0.6},
