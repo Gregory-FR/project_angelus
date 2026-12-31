@@ -96,9 +96,9 @@ function drawStack() {
 }
 function arrows() {
   const g = G(), out = [], mid = r => [r.left + r.width / 2, r.top + r.height / 2], at = k => (isPlayer(k) ? $(`.life[data-life="${k.slice(1)}"]`) : $(`#table [data-id="${k}"], #stack [data-id="${k}"]`))?.getBoundingClientRect();
-  const go = (a, b) => { if (!a || !b) return; const [x, y] = mid(a), [u, v] = mid(b), c = (x + u) / 2, d = Math.min(y, v) - 40; out.push(`<path d="M${x} ${y}Q${c} ${d} ${u} ${v}" marker-end="url(#tip)"/>`); };
+  const go = (a, b, kind = '') => { if (!a || !b) return; const [x, y] = mid(a), [u, v] = mid(b), c = (x + u) / 2, d = Math.min(y, v) - 40; out.push(`<path class="${kind}" d="M${x} ${y}Q${c} ${d} ${u} ${v}" marker-end="url(#tip${kind})"/>`); if (kind) { const w = kind === 'atk' ? 'attacks' : 'blocks', X = (x + 2 * c + u) / 4, Y = (y + 2 * d + v) / 4; out.push(`<g class="tag ${kind}"><rect x="${X - 30}" y="${Y - 12}" width="60" height="22" rx="4"/><text x="${X}" y="${Y + 4}">${w}</text></g>`); } };
   for (const id of g.s.zones.stack) for (const t of (g.obj(id).targets || []).flat()) { const a = $(`#stack [data-id="${id}"] .thumb`)?.getBoundingClientRect(); go(a, at(t)); }
-  for (const c of g.field().values()) for (const a of g.obj(c.id).blocking || []) go(at(c.id), at(a)); for (const [b, a] of Object.entries(ui.blocks)) go(at(b), at(a)); for (const [a, d] of Object.entries(ui.attacks)) if (g.s.players.length > 2) go(at(a), at(d));
+  for (const c of g.field().values()) for (const a of g.obj(c.id).blocking || []) go(at(c.id), at(a), 'blk'); for (const [b, a] of Object.entries(ui.blocks)) for (const x of [].concat(a)) go(at(b), at(x), 'blk'); if (g.s.players.length > 2) { for (const [a, d] of Object.entries(ui.attacks)) go(at(a), at(d), 'atk'); for (const c of g.field().values()) if (g.obj(c.id).attacking != null) go(at(c.id), at(String(g.obj(c.id).attacking)), 'atk'); }
   $('#arrows g').innerHTML = out.join('');
 }
 function drawLog() { const g = G(), l = $('#log'); if ($('#side').hidden) return; l.replaceChildren(...g.s.log.slice(-250).map(e => { const t = e.secret === ui.view && !auto.has(e.secret) ? e.secretText : e.text; const li = el(`<li class="${e.big ? 'big' : e.trigger ? 't' : e.manual ? 'm' : ''}"></li>`); li.innerHTML = tidy(t, ''); return li; })); l.scrollTop = 1e9; }

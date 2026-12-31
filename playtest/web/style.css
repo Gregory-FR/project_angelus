@@ -93,3 +93,5 @@ dialog label{display:grid;gap:3px;font-size:15px;color:var(--pen2)}dialog input,
 .split{display:grid;gap:8px}.split label{grid-template-columns:1fr 90px;align-items:center;font-size:17px;color:var(--pen)}
 @media(max-width:900px){:root{--card:70px}#hand{--card:84px}h1{display:none}#phases li:not(.on){display:none}#stack{width:min(290px,72vw);inset-inline-end:8px;top:60px}#bar{flex-wrap:wrap;gap:6px 14px}#ask{flex-basis:100%;font-size:17px}.plate{padding:4px 10px}.field{padding:6px}.row{gap:6px}#foes{overflow-x:auto}#foes .seat{min-width:min(100%,250px)}#foes .seat:only-child{min-width:100%}.pile{font-size:14px;padding:2px 7px}.piles{gap:4px}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+#arrows path.atk{stroke:var(--go);stroke-dasharray:12 7}#arrows path.blk{stroke:#7fe0ff}#arrows #tipatk path{fill:var(--go)}#arrows #tipblk path{fill:#7fe0ff}
+#arrows .tag rect{fill:var(--go)}#arrows .tag.blk rect{fill:#7fe0ff}#arrows .tag text{font:800 14px "Alegreya Sans",sans-serif;text-anchor:middle;fill:#14201f}

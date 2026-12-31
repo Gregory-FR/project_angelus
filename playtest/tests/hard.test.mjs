@@ -140,3 +140,14 @@ test('an intervening "if" is checked twice (603.4)', () => {
   const t = table([{ field: ['Felidar Sovereign', 'Mountain'], life: 41 }, { field: ['Mountain'], hand: ['Lightning Bolt'] }], { step: 'untap' }).until('upkeep'); assert.deepEqual(t.stack(), ['Felidar Sovereign']);
   t.pass().cast('Lightning Bolt', 'p0').resolve(); eq(t.g.s.over, null); eq(t.life(0), 38);
 });
+test('Zulaport Cutthroat drains every opponent in a four-player game; Blood Artist only its target', () => {
+  const t = table([{ field: ['Zulaport Cutthroat', 'Blood Artist', 'Doomed Traveler', 'Mountain'], hand: ['Shock'] }, {}, {}, {}]);
+  t.cast('Shock', 'Doomed Traveler').pass(4); while (t.g.decision.kind !== 'priority') { const q = t.g.decision; t.act({ pick: q.what === 'orderTriggers' ? q.options.map(o => o.key) : ['p2'] }); }
+  assert.deepEqual(t.stack().sort(), ['Blood Artist', 'Doomed Traveler', 'Zulaport Cutthroat']); t.resolve();
+  assert.deepEqual([0, 1, 2, 3].map(i => t.life(i)), [22, 19, 18, 19]);
+});
+test('Zulaport Cutthroat: its own death counts, two dying together drain twice, and a player who has left is skipped', () => {
+  const t = table([{ field: ['Zulaport Cutthroat', 'Doomed Traveler', ...lands(4, 'Plains')], hand: ['Day of Judgment'] }, {}, { life: 1 }, {}]);
+  t.cast('Day of Judgment').pass(4); while (t.g.decision.kind !== 'priority') t.act({ pick: t.g.decision.options.map(o => o.key) });
+  t.resolve(); assert.deepEqual([0, 1, 3].map(i => t.life(i)), [22, 18, 18]); assert.ok(t.g.s.players[2].lost); eq(t.g.s.over, null);
+});
