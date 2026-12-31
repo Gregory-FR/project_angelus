@@ -188,6 +188,7 @@ def settle(hyp, shape, least=9, owned=None, share=0):
 
 
 def look(lib, im, least=9, talk=False):
+    cv2.setRNGSeed(1)
     """Every card found: {card, row, score, way, ...}, and the view from above."""
     g = cv2.cvtColor(im, cv2.COLOR_BGR2GRAY); best = []
     for k in (1, .5, 2):
@@ -200,12 +201,12 @@ def look(lib, im, least=9, talk=False):
     for w, use, M in table(best, 2):
         near = [best[i] for i in use]
         for again in (0, 1):
-            hyp, top, k, _ = second(lib, im, M, near); out = settle(hyp, top.shape, least); res.append((sum(h["score"] for h in out), out, top)); sure = [(h["card"], h["row"], h["points"], h["way"]) for h in out if h["points"] >= 12]
+            hyp, top, k, A = second(lib, im, M, near); owned = np.zeros(top.shape[:2], "u1"); out = settle(hyp, top.shape, least, owned); res.append((sum(h["score"] for h in out), out, top, A, k, owned)); sure = [(h["card"], h["row"], h["points"], h["way"]) for h in out if h["points"] >= 12]
             if again or len(sure) < 2: break
             t = table(sorted(sure, key=lambda f: -f[2]), 1)
             if not t: break
             M = t[0][2]; near = sure  # with more cards the table is known better
-    s, out, top = max(res, key=lambda r: r[0]); return out, top, len(best)
+    s, out, top, A, k, owned = max(res, key=lambda r: r[0]); return finish(lib, im, top, A, k, out, owned, out), top, len(best)
 
 
 BASICS = {"Plains", "Island", "Swamp", "Mountain", "Forest", "Wastes"}
@@ -235,6 +236,27 @@ def siblings(lib, g, mask, cards, owned):
                 if best is None or (c > .6).sum() > best[0]: best = ((c > .6).sum(), b, c)
             new.append({"card": h["card"], "row": h["row"], "points": 0, "top": best[1], "pieces": best[2], "pile": True})
     return new
+
+
+def finish(lib, im, top, A, k, cards, owned, new):
+    """After the first round: piles of the same card, and the doubtful ones once more against every other picture."""
+    back = np.linalg.inv(A); gr = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); all_ = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1]); mid = lambda h: cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0)
+    for h in cards: h["top"] = A @ h["way"]; h["top"] = h["top"] / h["top"][2, 2]
+    for _ in range(8):
+        mids = [mid(h) for h in cards]; hyp = [h for h in siblings(lib, gr, all_, new, owned) if all(np.linalg.norm(mid(h) - m) > 32 * k for m in mids)]; new = settle(hyp, top.shape, 7, owned, .42)
+        for h in new: h["way"] = back @ h["top"]
+        cards = cards + new
+        if not new: break
+    # Cards that lie on top hide pieces of those below: only pieces that belong to one card count
+    cover = np.zeros(top.shape[:2], "i4")
+    for h in cards: m = np.zeros(cover.shape, "u1"); cv2.fillConvexPoly(m, cv2.perspectiveTransform(CORNERS[None], h["top"])[0].astype("i4"), 1); cover += m
+    for h in cards:
+        if h["points"] >= 25: continue
+        at = cv2.perspectiveTransform((np.float32(GRID) + 23)[None], h["top"])[0].astype(int); free = np.array([0 <= y < cover.shape[0] and 0 <= x < cover.shape[1] and cover[y, x] == 1 for x, y in at])
+        if free.sum() < 6: continue
+        better = lib.judge(gr, h, free)
+        if better: h["card"], h["row"] = better
+    return cards
 
 
 class Eye:
@@ -284,22 +306,8 @@ class Eye:
         mids = [cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].mean(0) for h in s.cards]; hyp = [h for h in hyp if all(np.linalg.norm(cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) - m) > 32 * k for m in mids)]
         gg = cv2.createCLAHE(2.5, (12, 12)).apply(cv2.cvtColor(top, cv2.COLOR_BGR2GRAY)); ones = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1])
         for h, f in again: a = A @ h["way"]; a = a / a[2, 2]; hyp.append({**{q: h[q] for q in ("card", "row", "way")}, "top": a, "points": round(min(14, 6 + h["points"]) * (1 - f)), "pieces": compare(s.lib.grey[h["row"]], cv2.warpPerspective(gg, np.linalg.inv(a), (W, H)), cv2.warpPerspective(ones, np.linalg.inv(a), (W, H)))})
-        s.cards = s.cards + settle(hyp, top.shape, s.least, owned, .42); new = s.cards; back = np.linalg.inv(A); gr = cv2.cvtColor(top, cv2.COLOR_BGR2GRAY); all_ = cv2.warpPerspective(np.full(im.shape[:2], 255, "u1"), A, top.shape[1::-1])
-        for _ in range(8):  # piles of the same card
-            for h in new: h["top"] = A @ h["way"]
-            mids = [cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) for h in s.cards]; hyp = [h for h in siblings(s.lib, gr, all_, new, owned) if all(np.linalg.norm(cv2.perspectiveTransform(CORNERS[None], h["top"])[0].mean(0) - m) > 32 * k for m in mids)]; new = settle(hyp, top.shape, 7, owned, .42)
-            for h in new: h["way"] = back @ h["top"]
-            s.cards += new
-            if not new: break
-        # the doubtful ones once more, against every other picture. Cards that lie on top hide pieces of those below.
-        cover = np.zeros(top.shape[:2], "i4"); quads = [cv2.perspectiveTransform(CORNERS[None], A @ h["way"])[0].astype("i4") for h in s.cards]
-        for i, q in enumerate(quads): m = np.zeros(cover.shape, "u1"); cv2.fillConvexPoly(m, q, 1); cover += m
-        for h in s.cards:
-            if h["points"] >= 25: continue
-            h["top"] = A @ h["way"]; h["top"] = h["top"] / h["top"][2, 2]; at = cv2.perspectiveTransform((np.float32(GRID) + 23)[None], h["top"])[0].astype(int); free = np.array([0 <= y < cover.shape[0] and 0 <= x < cover.shape[1] and cover[y, x] == 1 for x, y in at])
-            if free.sum() < 6: continue
-            better = s.lib.judge(gr, h, free)
-            if better: h["card"], h["row"] = better
+        s.cards = s.cards + settle(hyp, top.shape, s.least, owned, .42)
+        s.cards = finish(s.lib, im, top, A, k, s.cards, owned, s.cards)
         return s.cards
 
 
