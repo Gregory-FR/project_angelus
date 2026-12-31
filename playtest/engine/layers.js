@@ -131,6 +131,7 @@ function change(game, ch, m, ctx, o) {
   if (m.control !== undefined) r.controller = m.control === 'you' ? ctx.you : m.control;
   if (m.types) { r.types = [...m.types, ...ch.types.filter(t => m.keepLand && t === 'land')]; r.subtypes = [...(m.subs || [])]; }
   if (m.addTypes) r.types = [...new Set([...r.types, ...m.addTypes])];
+  if (m.addChosenType && ctx.chosenType) r.subtypes = [...new Set([...r.subtypes, ctx.chosenType])];
   if (m.addSubs) r.subtypes = [...new Set([...r.subtypes, ...m.addSubs])];
   if (m.creatureSubs) r.subtypes = [...r.subtypes.filter(x => LAND_SUBS.has(x) || ['Aura', 'Equipment', 'Vehicle', 'Food', 'Treasure', 'Clue'].includes(x)), ...m.creatureSubs];
   if (m.addSupers) r.supertypes = [...new Set([...r.supertypes, ...m.addSupers])];

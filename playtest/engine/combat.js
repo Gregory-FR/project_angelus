@@ -54,6 +54,7 @@ export const combatMethods = {
     this.tapAll(at.filter(([id]) => !this.has(id, 'vigilance')).map(x => x[0]));
     this.log(`${this.player(me).name} attacks: ${at.map(([id, d]) => `${this.name(id)} → ${this.name(d)}`).join(', ')}.${bands.map(l => ` ${l.map(i => this.name(i)).join(' and ')} attack as a band.`).join('')}`, { player: me });
     const all = at.map(x => x[0]), ev = at.map(([id, d]) => ({ type: 'attacks', id, ch: this.ch(id), defending: this.defenderOf(d), to: d, total: all.length, all }));
+    for (const id of all) for (const a of this.ch(id).abilities) if (a.kind === 'exert' && a.effect && (yield* this.yes(me, `Exert ${this.name(id)}? It won't untap in your next untap step.`, { source: id }))) { this.obj(id).stunned = true; this.log(`${this.name(id)} is exerted.`, { rule: '701.43a' }); s.pend.push({ controller: me, source: id, name: this.name(id), ch: this.ch(id), ability: { text: `When you exert it, ${a.effectText}`, effect: a.effect }, ctx: { you: me, self: id, src: this.ch(id), it: [id], map: {} }, cause: 'it was exerted' }); }
     this.fire([{ type: 'youAttack', player: me, ids: all, defending: this.defenderOf(at[0][1]) }, ...ev]);
   },
   /** Encore: this one must attack that player if able. */

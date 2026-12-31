@@ -45,7 +45,7 @@ export const triggerMethods = {
   addTrigger(a, c, hit, e, extra = {}) {
     const you = c.controller;
     if (this.s.players[you].lost) return;
-    const ctx = { you, self: c.id, src: c, it: hit.it || [], map: hit.map || {}, that: hit.that, n: hit.n ?? 0, defending: hit.defending, attacked: hit.attacked, x: this.obj(c.id)?.x, stormCount: e?.before, ...extra };
+    const ctx = { you, self: c.id, src: c, it: hit.it || [], map: hit.map || {}, that: hit.that, n: hit.n ?? 0, defending: hit.defending, attacked: hit.attacked, made: e?.made, x: this.obj(c.id)?.x, stormCount: e?.before, ...extra };
     if (a.cond && !this.cond(a.cond, ctx)) return; // 603.4, checked again on resolution
     if (a.limit) { const k = `${c.id}/${a.text}`; if (this.s.onceUsed[k]) return; this.s.onceUsed[k] = true; }
     let times = 1;
@@ -79,7 +79,7 @@ export const triggerMethods = {
       }
       case 'youAttack': return e.player === you && e.ids.filter(i => !t.filter || matches(t.filter, this.ch(i), ctx)).length >= t.n ? { it: e.ids, defending: e.defending } : null;
       case 'unblocked': { const r = subj(e.id, e.ch); return r.ok && (!t.player || isPlayer(this.obj(e.id)?.attacking)) ? { ...it, defending: e.defending, that: e.defending } : null; }
-      case 'blocks': { if (t.s?.self && e.id === c.id || t.s?.filter && matches(t.s.filter, e.ch, ctx) || subj(e.id, e.ch).ok) { if (t.blocked === 'self' && e.blocked !== c.id) return null; if (!t.each && !e.first && t.blocked !== 'self') return null; return { it: [t.blocked === 'self' ? e.id : e.blocked], defending: you }; } return null; }
+      case 'blocks': { if (t.s?.self && e.id === c.id || t.s?.filter && matches(t.s.filter, e.ch, ctx) || subj(e.id, e.ch).ok) { if (t.blocked === 'self' && e.blocked !== c.id) return null; if (!t.each && !e.first && t.blocked !== 'self') return null; return { it: [t.blocked === 'self' || !t.each ? e.id : e.blocked], defending: you }; } return null; }
       case 'becomesBlocked': { const r = subj(e.id, e.ch); if (!r.ok || !t.each && !e.first) return null; return { it: [t.each ? e.by : t.s.self ? c.id : e.id], defending: e.defending, n: e.count }; }
       case 'damage': {
         if (t.combat && !e.combat) return null;

@@ -64,6 +64,7 @@ export const castMethods = {
     for (const [c, r] of this.ruleAbilities('spellLimit')) if (c.controller === p) { if (r.yours && this.s.active !== p) return `${c.name}: you can cast spells only during your turn.`; if (r.most && this.didThis(p, 'cast') >= r.most) return `${c.name}: no more than ${r.most} spells each turn.`; }
     if (this.playerRule('oneSpell', p) && this.didThis(p, 'cast') >= 1) return 'You can\'t cast more than one spell this turn.';
     const eff = this.castEffect(def); if (eff && !this.targetsExist(p, eff, { ...o, source: id, def, zone: 'stack' })) return `${def.name} has no legal target (601.2c).`;
+    if (['graveyard', 'library'].includes(o.zone) && this.playerRule('noCastBack', p)) return `Something stops spells from being cast from the ${o.zone}.`;
     if (free) return null;
     const cost = this.totalCost(p, o, def, way, { least: true, how });
     if (cost.impossible) return cost.impossible;
@@ -253,7 +254,7 @@ export const castMethods = {
       if (a.once) s.onceUsed[`${id}/${a.text}`] = true;
       const pend = s.pend; s.pend = [];
       ctx.produced = 0; yield* this.steps(a.effect.steps, ctx);
-      if (a.cost.tap && ctx.produced > 0) this.fire([{ type: 'tappedForMana', id, player: p, ch: c, amount: ctx.produced }]); // zero mana is no mana (106.12a)
+      if (a.cost.tap && ctx.produced > 0) this.fire([{ type: 'tappedForMana', id, player: p, ch: c, amount: ctx.produced, made: ctx.made }]); // zero mana is no mana (106.12a)
       const mine = s.pend; s.pend = pend;
       for (const t of mine) { // triggered mana abilities resolve at once (605.4a)
         const e = t.ability.effect; if (e && !e.targets?.length && t.ability.trig?.on?.includes('tappedForMana') && e.steps?.some(x => x.do === 'mana')) yield* this.steps(e.steps, { ...t.ctx, map: {} }); else s.pend.push(t);
@@ -354,13 +355,19 @@ export const castMethods = {
     const s = this.s; let m = st.mana;
     if (st.each) { const n = Math.max(0, this.num(st.amount, ctx)); return (st.each === '*' ? ['W', 'U', 'B', 'R', 'G'] : [st.each]).map(c => Array(n).fill(c)); }
     if (m === 'identity') { const id = new Set(Object.values(s.objs).filter(o => o.commander && o.owner === p).flatMap(o => [...(o.def.identity || '')])); m = [...id].filter(c => 'WUBRG'.includes(c)).map(c => [c]); }
+    if (m === 'produced') m = [...new Set(ctx.made || [])].map(c => [c]);
+    if (m === 'could') { // 106.7: what those lands' abilities would make now
+      if (this._could) return []; this._could = true; const set = new Set();
+      try { for (const c of this.field().values()) if (c.types.includes('land') && (c.controller === p) === (st.could === 'you')) for (const a of c.abilities) if (a.mana && a.effect) for (const x of a.effect.steps) if (x.do === 'mana') this.manaOptions(c.controller, x, { you: c.controller, self: c.id }).flat().forEach(k => (st.type || k !== 'C') && set.add(k)); } finally { this._could = false; }
+      m = [...set].map(c => [c]);
+    }
     if (m === 'chosen') { const c = this.obj(ctx.self)?.chosen?.color; m = c ? [[c]] : []; }
     return m || [];
   },
   *addMana(p, st, ctx) {
     const o = this.manaOptions(p, st, ctx); if (!o.length) return; let k = 0;
     if (o.length > 1) { if (ctx.option !== undefined && o[ctx.option]) k = ctx.option; else { const r = yield* this.choose(p, 'mana', 'Add which mana?', o.map((m, i) => ({ key: 'm' + i, label: m.map(c => `{${c}}`).join(''), mana: m }))); k = +r[0].slice(1); } }
-    if (st.only) this.player(p).tied.push(...o[k].map(c => ({ c, only: st.only, type: this.obj(ctx.self)?.chosen?.type ?? this.obj(this.s.moved[ctx.self])?.chosen?.type }))); else this.player(p).mana.push(...o[k]); if (ctx.produced !== undefined) ctx.produced += o[k].length; this.dirty();
+    if (st.only) this.player(p).tied.push(...o[k].map(c => ({ c, only: st.only, type: this.obj(ctx.self)?.chosen?.type ?? this.obj(this.s.moved[ctx.self])?.chosen?.type }))); else this.player(p).mana.push(...o[k]); if (ctx.produced !== undefined) ctx.produced += o[k].length, (ctx.made ||= []).push(...o[k]); this.dirty();
     if (o[k].length) this.log(`${this.player(p).name} adds ${o[k].map(c => `{${c}}`).join('')}${ctx.src ? ` from ${ctx.src.name}` : ''}.`, { mana: true });
   },
   /** "As though it were mana of any color" (609.4b): a coloured symbol takes anything, a colourless one doesn't change. */

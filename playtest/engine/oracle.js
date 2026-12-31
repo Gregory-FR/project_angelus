@@ -264,6 +264,8 @@ const CLAUSES = [
   R(/^(?:(you|target player|target opponent|each player|each opponent|that player|defending player|its controller|they|each other player) )?sacrifices? (\w+|x) (.+?)(?: of their choice)?$/i, (m, p) => { const who = ref(m[1] || p.who || 'you', p), a = amount(m[2]), f = parseFilter(m[3]); return who && a != null && f && !f.card ? [{ do: 'sacrifice', who, amount: a, filter: f }] : null; }),
   R(/^(?:(you) )?fights? /i, () => null),
   R(/^(.+?) fights? (.+)$/i, (m, p) => { const a = ref(m[1], p), b = ref(m[2], p); return a && b ? [{ do: 'fight', a, b }] : null; }),
+  R(/^(?:its controller|that player|you) adds? an additional ((?:\{[WUBRGC]\})+|one mana of any color)$|^add an additional ((?:\{[WUBRGC]\})+)$/i, m => { const a = manaText(m[1] || m[2]); return a && [{ do: 'mana', ...a, who: /^(?:its|that)/i.test(m[0]) ? { ref: 'thatPlayer' } : undefined }]; }),
+  R(/^add one mana of any type that land produced$/i, () => [{ do: 'mana', mana: 'produced' }]),
   R(/^add (.+)$/i, m => { const a = manaText(m[1]); return a && [{ do: 'mana', ...a }]; }),
   R(/^search your library for (?:(up to (?:\w+)|a|an|x|\w+) )?(.+?), (?:(reveal (?:it|that card|them|those cards)), )?(?:and )?put (?:it|that card|them|those cards) (onto the battlefield|into your hand|into your graveyard)( tapped)?(?:, then shuffle| and shuffle)$/i, m => { const up = /^up to/i.test(m[1] || ''), a = amount((m[1] || 'a').replace(/^up to /i, '')), any = /^cards?$/i.test(m[2]), f = any ? null : parseFilter(m[2]); return a != null && (any || f) ? [{ do: 'search', say: m[0].slice(7).split(/, (?:reveal|put|and|then)/i)[0], filter: f, any, amount: a, to: /battlefield/i.test(m[4]) ? 'battlefield' : /hand/i.test(m[4]) ? 'hand' : 'graveyard', tapped: !!m[5], reveal: !!m[3] }] : null; }),
   R(/^search your library for (.+?), (?:reveal (?:it|that card), )?(?:then )?shuffle,? and put (?:it|that card) on top(?: of your library)?$/i, m => { const any = /^a card$/i.test(m[1]), f = any ? null : parseFilter(m[1]); return any || f ? [{ do: 'search', say: m[0].slice(7).split(',')[0], filter: f, any, amount: 1, to: 'top' }] : null; }),
@@ -307,6 +309,7 @@ function manaText(s) {
   if ((m = s.match(/^(two|three|four|five) mana of any one color$/i))) return { mana: ['W', 'U', 'B', 'R', 'G'].map(c => Array(toNumber(m[1])).fill(c)) };
   if (/^one mana of any color in your commander's color identity$/i.test(s)) return { mana: 'identity' };
   if (/^one mana of the chosen color$/i.test(s)) return { mana: 'chosen' };
+  if ((m = s.match(/^one mana of any (color|type) that a land (you control|an opponent controls) could produce$/i))) return { mana: 'could', could: /you/i.test(m[2]) ? 'you' : 'opp', type: /type/i.test(m[1]) };
   if ((m = s.match(/^\{([WUBRGC])\} for each (.+)$/i))) { const n = forEach(m[2]); return n && { each: m[1], amount: n }; }
   if ((m = s.match(/^an amount of \{([WUBRGC])\} equal to (.+)$/i))) { const n = bigAmount(m[2]); return n && { each: m[1], amount: n }; }
   if ((m = s.match(/^x mana of any one color, where x is (.+)$/i))) { const n = bigAmount(m[1]); return n && { each: '*', amount: n }; }
@@ -620,6 +623,8 @@ const STATICS = [
   S(/^(.+?) (?:are|is) (\d+)\/(\d+) (?:(white|blue|black|red|green) )?((?:[A-Z][a-z]+ )*)creatures?(?: with (.+?))? (?:that are still lands|in addition to their other types)$/i, m => { const a = affected(m[1]), k = m[6] ? grants(m[6]) : []; return a && k && { affects: a, mods: [{ layer: 4, addTypes: ['creature'], addSubs: m[5].trim().split(' ').filter(Boolean) }, ...(m[4] ? [{ layer: 5, colors: [COLOR_NAMES[m[4].toLowerCase()]] }] : []), ...k, { layer: '7b', p: +m[2], t: +m[3] }] }; }),
   S(/^(.+?) (?:are|is) (artifacts?|enchantments?|creatures?|[A-Z][a-z]+s?) in addition to (?:its|their) other(?: creature)? types$/i, m => { const a = affected(m[1]), w = singular(m[2].replace(/^an? /, '')); return a && { affects: a, mods: [{ layer: 4, [TYPES.includes(w.toLowerCase()) ? 'addTypes' : 'addSubs']: [TYPES.includes(w.toLowerCase()) ? w.toLowerCase() : w] }] }; }),
   S(/^(.+?) (?:are|is) (white|blue|black|red|green|colorless|all colors)( in addition to (?:its|their) other colors)?$/i, m => { const a = affected(m[1]), c = /all/i.test(m[2]) ? ['W', 'U', 'B', 'R', 'G'] : /colorless/i.test(m[2]) ? [] : [COLOR_NAMES[m[2].toLowerCase()]]; return a && { affects: a, mods: [{ layer: 5, [m[3] ? 'addColors' : 'colors']: c }] }; }),
+  S(/^each creature you control is the chosen type in addition to its other types$/i, () => ({ affects: parseFilter('creature you control'), mods: [{ layer: 4, addChosenType: true }] })),
+  S(/^all Forests and all Saprolings are 1\/1 green Saproling creatures and Forest lands in addition to their other types$/i, () => ({ affects: parseFilter('Forest or Saproling'), mods: [{ layer: 4, addTypes: ['creature', 'land'], addSubs: ['Saproling', 'Forest'] }, { layer: 5, colors: ['G'] }, { layer: '7b', p: 1, t: 1 }] })),
   S(/^you control enchanted (?:creature|permanent|land|artifact|planeswalker)$/i, () => ({ affects: 'attached', mods: [{ layer: 2, control: 'you' }] })),
   S(/^cards in graveyards lose all abilities$/i, () => ({ zones: 'graveyard', mods: [{ layer: 6, loseAll: true }] })),
   S(/^all cards that aren't on the battlefield, spells, and permanents are (colorless|the chosen color in addition to their other colors)$/i, m => ({ zones: 'all', affects: parseFilter('permanent'), mods: [{ layer: 5, ...(/less/i.test(m[1]) ? { colors: [] } : { addChosenColor: true }) }] })),
@@ -671,6 +676,7 @@ const REPLACEMENTS = [
   S(/^as ~ enters, you lose life equal to your life total$/i, () => ({ r: 'enters', self: true, loseAllLife: true })),
   S(/^as ~ enters, turn all other nontoken creatures face down$/i, () => ({ r: 'enters', self: true, turnDown: true })),
   S(/^each other creature you control enters with a number of additional (\S+) counters on it equal to ~'s power and as an? ([A-Z]\w+) in addition to its other types$/i, m => ({ r: 'enters', filter: parseFilter('other creature you control'), counters: { kind: m[1].toLowerCase(), amount: { stat: 'power', of: { ref: 'self' } } }, addSub: m[2] })),
+  S(/^you may have ~ enter tapped as a copy of any land card in a graveyard, except it's a Cave in addition to its other types$/i, () => ({ r: 'enters', self: true, copy: parseFilter('land card'), grave: true, copyTapped: true, except: { addSubs: ['Cave'] } })),
   S(/^you may have ~ enter as a copy of any creature card in a graveyard$/i, () => ({ r: 'enters', self: true, copy: parseFilter('creature card'), grave: true })),
   S(/^you may have ~ enter as a copy of any creature on the battlefield, except its name is ~, it's legendary in addition to its other types, and it has "(.+)"$/i, m => { const g = grants(`"${m[1]}"`); return g && { r: 'enters', self: true, copy: parseFilter('creature'), except: { sakashima: true, abilities: g.map(x => x.add) } }; }),
   S(/^if one or more (\S+) counters would be put on (a .+?|~), (that many plus one|twice that many)(?: \S+ counters)? are put on (?:it|that creature|that permanent) instead$/i, m => { const s = subject(m[2]); return s && { r: 'counters', counter: m[1].toLowerCase(), s, plus: /plus/i.test(m[3]) ? 1 : 0, times: /twice/i.test(m[3]) ? 2 : 1 }; }),
@@ -702,6 +708,8 @@ const PLAYER_RULES = [
   S(/^if (.+?) entering causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i, m => { const f = parseFilter(m[1]); return f && { q: 'double', on: 'enters', filter: f }; }),
   S(/^if a creature dying causes a triggered ability of a permanent you control to trigger, that ability triggers an additional time$/i, () => ({ q: 'double', on: 'dies', filter: parseFilter('creature') })),
   S(/^while you're searching your library, you may cast ~ from your library$/i, () => ({ q: 'castWhileSearching', zone: 'library' })),
+  S(/^creature cards in graveyards and libraries can't enter the battlefield$/i, () => ({ q: 'noCreaturesBack', who: 'any' })),
+  S(/^players can't cast spells from graveyards or libraries$/i, () => ({ q: 'noCastBack', who: 'any' })),
   S(/^players can't search libraries$|^players can't search their libraries$/i, () => ({ q: 'noSearch', who: 'any' })),
   S(/^you may cast ~ from your graveyard$/i, () => ({ q: 'castFromGrave', zone: 'graveyard' })),
   S(/^damage can't be prevented$/i, () => ({ q: 'noPrevent' })),
@@ -813,6 +821,8 @@ function oddKeyword(line, def) {
     if (how === 'unearth') return act([{ do: 'special', fn: 'unearth' }]);
     return act([{ do: 'special', fn: how === 'encore' ? 'encore' : 'embalm', how }], { exileSelfGrave: true });
   }
+  if ((m = line0.match(/^devour (\d+)$/i))) return [{ kind: 'replacement', r: 'enters', self: true, devour: +m[1], text: line }];
+  if ((m = line0.match(/^you may exert ~ as it attacks\. when you do, (.+)$/i))) { const e = parseEffect(cap(m[1])); return [{ kind: 'exert', effect: e, effectText: m[1], text: line, unknown: !e }]; }
   if (/^(?:fuse|aftermath)$/i.test(line0)) return [{ kind: line0.toLowerCase(), text: line }];
   if ((m = line0.match(/^bands with other (.+)$/i))) { const f = parseFilter(m[1]); return f ? [keyword(line0)] : null; }
   if ((m = line0.match(/^as ~ is turned face up, put (\w+) (\S+) counters? on it$/i)) && toNumber(m[1]) != null) return [{ kind: 'turnUp', counters: { kind: m[2].toLowerCase(), n: toNumber(m[1]) }, text: line }];
@@ -836,6 +846,7 @@ function ability(line, def, isSpell) {
       let { trig, rest } = cut, cond = null, limit = null, q;
       if ((q = rest.match(/ (?:This ability triggers only once each turn|Do this only once each turn)\.?$/i))) { limit = 1; rest = rest.slice(0, q.index); }
       const whole = SPECIALS.some(([re]) => re.test(rest));
+      if (trig.each && trig.s?.self && trig.on.some(x => /lock/.test(x))) rest = rest.replace(/^it /i, '~ '); // "blocks a creature, it gets": the one with the ability, not that creature
       if (!whole && (q = rest.match(/^if ([^,]+), ([^]+)$/i))) { cond = parseCond(q[1]); const e = cond && parseEffect(cap(q[2])); return { kind: 'triggered', zone: cond?.c === 'inGraveyard' ? 'graveyard' : undefined, trig, cond, limit, condText: q[1], effect: e, effectText: q[2], text: line, unknown: !e || !cond }; }
       const e = parseEffect(cap(rest));
       const grave = trig.self && trig.from === 'library' ? false : /~ from your graveyard/i.test(rest) && !trig.on?.some(o => ['dies', 'leaves'].includes(o)) || trig.on?.includes('cycle') && trig.self;

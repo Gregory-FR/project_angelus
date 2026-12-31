@@ -13,6 +13,7 @@ export const effectMethods = {
   *moveAll(moves, ctx) {
     const s = this.s, map = {}; let list = moves.filter(m => this.obj(m.id)).map(m => ({ ...m, from: this.obj(m.id).zone }));
     list = list.filter(m => { const o = this.obj(m.id); if (!o.isCopy || o.zone !== 'stack' || m.to === 'battlefield') return true; this.offStack(m.id); return false; }); // a copy of a spell exists only on the stack (707.10a)
+    if (list.some(m => m.to === 'battlefield') && this.playerRule('noCreaturesBack', this.s.active)) list = list.filter(m => { if (m.to !== 'battlefield' || !['graveyard', 'library'].includes(m.from) || !this.ch(m.id).types.includes('creature')) return true; this.log(m.from === 'library' ? 'That creature card can\'t enter from the library.' : `${this.name(m.id)} is a creature card there, so it can't enter from the graveyard.`); return false; }); // the card as it is there, not as what it would become
     if (!list.length) return map;
     const before = this.field();
     // replacement effects on where it goes
@@ -103,7 +104,7 @@ export const effectMethods = {
     const cp = c.abilities.find(a => a.kind === 'replacement' && a.copy);
     if (cp) {
       const list = cp.grave ? this.s.players.flatMap(p => p.graveyard).filter(i => i !== m.id && matches({ ...cp.copy, card: undefined }, this.ch(i), { you })).map(i => this.opt(i)) : [...before.values()].filter(v => matches(cp.copy, v, { you, self: m.id })).map(v => this.opt(v.id));
-      if (list.length) { const r = yield* this.choose(you, 'copy', `${def.name}: enter as a copy of which one?`, list, { min: 0, max: 1 }); if (r.length) { const d = this.copyDef(r[0]); def = plan.def = cp.except?.sakashima ? { ...d, name: o.def.name, supertypes: [...new Set([...d.supertypes, 'Legendary'])], abilities: [...d.abilities, ...cp.except.abilities] } : cp.except?.addTypes ? { ...d, types: [...new Set([...d.types, ...cp.except.addTypes])] } : d; c = look(); } }
+      if (list.length) { const r = yield* this.choose(you, 'copy', `${def.name}: enter as a copy of which one?`, list, { min: 0, max: 1 }); if (r.length) { const d = this.copyDef(r[0]); def = plan.def = cp.except?.sakashima ? { ...d, name: o.def.name, supertypes: [...new Set([...d.supertypes, 'Legendary'])], abilities: [...d.abilities, ...cp.except.abilities] } : cp.except?.addSubs ? { ...d, subtypes: [...new Set([...d.subtypes, ...cp.except.addSubs])] } : cp.except?.addTypes ? { ...d, types: [...new Set([...d.types, ...cp.except.addTypes])] } : d; if (cp.copyTapped) plan.tapped = true; c = look(); } }
     }
     for (const a of c.abilities) if (a.kind === 'replacement' && a.r === 'enters' && a.self && !a.copy) {
       if (a.onlyIf && !this.cond(a.onlyIf, ctx)) continue;
@@ -112,6 +113,10 @@ export const effectMethods = {
       if (a.tapped) plan.tapped = true;
       if (a.turnDown) plan.turnDown = true;
       if (a.loseAllLife && this.player(you).life > 0) yield* this.loseLife([{ player: you, n: this.player(you).life }]);
+      if (a.devour) { // 702.82: what they say while they're still there counts for this entering (614.17a)
+        const food = [...before.values()].filter(v => v.controller === you && v.types.includes('creature') && v.id !== m.id && this.field().has(v.id)); if (!food.length) continue;
+        const r = yield* this.choose(you, 'sacrifice', `${def.name}: devour which creatures?`, food.map(v => this.opt(v.id)), { min: 0, max: food.length, always: true }); if (r.length) { const gone = yield* this.sacrificeThese(you, r); add('+1/+1', a.devour * Object.keys(gone).length); }
+      }
       if (a.counters) add(a.counters.kind, this.num(a.counters.amount, ctx));
       if (a.choose) plan.fields.chosen = yield* this.chooseAs(you, a.choose, def);
     }
@@ -421,7 +426,7 @@ export const effectMethods = {
         const ids = all.flatMap(x => x[1]); if (ids.length) { ctx.did = true; ctx.sacrificed = this.ch(ids[0]); for (const [p, k] of all) this.log(`${this.player(p).name} sacrifices ${k.map(i => this.name(i)).join(', ')}.`); yield* this.moveAll(ids.map(id => ({ id, to: 'graveyard', cause: 'sacrifice' }))); } return;
       }
       case 'fight': { const a = this.objsOf(st.a, ctx)[0], b = this.objsOf(st.b, ctx)[0]; if (!a || !b || a === b || ![a, b].every(k => this.field().get(k)?.types.includes('creature'))) return; const x = this.ch(a), y = this.ch(b); return yield* this.damage([{ source: x, to: b, n: x.power }, { source: y, to: a, n: y.power }]); }
-      case 'mana': return yield* this.addMana(you, st, ctx);
+      case 'mana': for (const p of st.who ? players(st.who) : [you]) yield* this.addMana(p, st, ctx); return;
       case 'search': return yield* this.search(you, st, ctx);
       case 'shuffle': this.shuffleLibrary(you); return;
       case 'fromHand': { const o = this.player(you).hand.filter(i => matches({ ...st.filter, card: undefined }, this.ch(i), { you, self: ctx.self })); const r = yield* this.choose(you, 'fromHand', 'Put a card from your hand onto the battlefield?', o.map(i => this.opt(i)), { min: 0, max: 1 }); if (r.length) { const m = yield* this.moveAll(r.map(id => ({ id, to: 'battlefield', controller: you, tapped: st.tapped }))); ctx.it = Object.values(m); } return; }
