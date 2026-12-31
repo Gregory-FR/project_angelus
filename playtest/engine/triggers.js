@@ -32,7 +32,7 @@ export const triggerMethods = {
         for (const t of a.trig.any || [a.trig]) {
           const hit = this.triggerHit(t, e, c, before); if (!hit) continue;
           if (t.batch || t.s?.batch && !(hit.isSelf && !t.s.filter)) { const k = `${c.id}/${a.text}/${e.type}/${hit.perPlayer ?? ''}`; if (batchSeen.has(k)) { const p = this.s.pend.findLast(x => x.source === c.id && x.ability === a); if (p) { p.ctx.it = [...new Set([...p.ctx.it, ...hit.it])]; if (e.amount) p.ctx.n += e.amount; } continue; } batchSeen.add(k); }
-          this.addTrigger(a, c, hit, e, {}, old && before);
+          for (let k = t.eachOne ? e.amount : 1; k > 0; k--) this.addTrigger(a, c, hit, e, {}, old && before); // "a counter is put" happens once for each
         }
       }
     }
@@ -100,6 +100,7 @@ export const triggerMethods = {
         if (t.targets && !(e.targets || []).some(k => t.targets.you ? k === 'p' + you : t.targets.self ? k === c.id : t.targets.attached ? k === this.obj(c.id)?.attachedTo : !isPlayer(k) && this.ch(k) && matches(t.targets.filter, this.ch(k), ctx))) return null;
         return { ...it, that: e.player };
       }
+      case 'crime': return who(t.who, e.player, you) ? { that: e.player } : null;
       case 'targeted': { const r = subj(e.id, this.ch(e.id)); if (!r.ok) return null; if (t.by === 'spell' && !e.spell || t.by === 'ability' && e.spell || t.by === 'aura' && !e.aura) return null; if (t.ctrl === 'opp' && e.player === you || t.ctrl === 'you' && e.player !== you) return null; if (t.first && this.didThis('t' + e.id, 'targeted') > 1) return null; return { it: [t.ofSpell ? e.by : e.id], that: e.player }; }
       case 'gainLife': case 'loseLife': case 'draw': case 'scry': case 'surveil': case 'search': case 'shuffle': case 'monarch': case 'playerLost': case 'proliferate': case 'investigate': {
         if (!who(t.who, e.player, you)) return null;
@@ -195,7 +196,8 @@ export const triggerMethods = {
   targetedEvents(o) {
     const ev = [], seen = new Set();
     for (const k of (o.targets || []).flat()) if (!isPlayer(k) && !seen.has(k) && this.obj(k)?.zone === 'battlefield') { seen.add(k); ev.push({ type: 'targeted', id: k, by: o.id, player: o.controller, spell: o.kind === 'card', aura: o.def?.subtypes.includes('Aura') }); }
-    this.fire(ev);
+    const against = k => isPlayer(k) ? num(k) !== o.controller : { battlefield: this.ch(k)?.controller, stack: this.obj(k)?.controller, graveyard: this.obj(k)?.owner }[this.obj(k)?.zone] ?? o.controller; // 700.13
+    this.fire(!o.isCopy && (o.targets || []).flat().some(k => { const w = against(k); return w === true || typeof w === 'number' && w !== o.controller; }) ? [...ev, { type: 'crime', player: o.controller }] : ev);
     for (const e of ev) { // ward (702.21) is a triggered ability with a cost
       const c = this.ch(e.id); if (!c || c.controller === e.player) continue;
       for (const k of c.keywords) { const m = k.match(/^ward (\{.+)$/); if (m) this.s.pend.push({ controller: c.controller, source: c.id, name: c.name, ch: c, ability: { text: `Ward ${m[1].toUpperCase()}`, effect: { targets: [], steps: [{ do: 'counter', what: { ref: 'it' }, unless: m[1].toUpperCase() }] } }, ctx: { you: c.controller, self: c.id, it: [o.id], map: {}, that: e.player }, cause: `${c.name} became a target` }); }

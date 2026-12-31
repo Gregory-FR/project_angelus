@@ -517,7 +517,6 @@ const TRIGGERS = [
   S(new RegExp(`^${WHO} activates? an ability(?: of (.+?))?(?: that isn't a mana ability|, if it isn't a mana ability)?$`, 'i'), m => { const s = m[2] ? subject(m[2]) : null; return m[2] && !s ? null : { on: ['activate'], who: who(m[1]), s }; }),
   S(/^(?:a creature you control|~) explores$/i, m => ({ on: ['explores'], s: subject(m[0].replace(/ explores$/i, '')) })),
   S(/^you become the monarch$/i, () => ({ on: ['monarch'], who: 'you' })),
-  S(/^you win a coin flip$|^you roll one or more dice$|^you roll a die$/i, m => ({ on: [/coin/.test(m[0]) ? 'coinWon' : 'rolled'], who: 'you' })),
   S(/^you commit a crime$/i, () => ({ on: ['crime'], who: 'you' })),
   S(/^another player loses the game$|^a player loses the game$|^an opponent loses the game$/i, m => ({ on: ['playerLost'], who: /a player/i.test(m[0]) ? 'any' : 'opp' })),
   // state triggers (603.8)
@@ -807,7 +806,8 @@ function oddKeyword(line, def) {
   if ((m = line0.match(/^as an additional cost to cast (?:this spell|~), (.+)$/i))) { const c = parseCost(cap(m[1])); return [{ kind: 'addcost', cost: c, text: line, unknown: !c }]; }
   if ((m = line0.match(/^protection from (.+)$/i))) { const f = parseFilter(m[1].replace(/s$/, '')); return f || /^everything$/i.test(m[1]) ? [{ ...keyword(line0), prot: f || 'everything' }] : null; }
   if (/^changeling$/i.test(line0)) return [keyword(line0)];
-  if ((m = line0.match(/^(?:partner with .+|choose a background|doctor's companion|friends forever)$/i))) return [{ ...keyword(line0) }];
+  if (/^partner with .+$/i.test(line0)) return [{ ...keyword(line0), unknown: true }]; // the search when it enters isn't done yet (702.124j)
+  if ((m = line0.match(/^(?:choose a background|doctor's companion|friends forever)$/i))) return [{ ...keyword(line0) }];
   if (/^(?:~|this spell) can't be countered$/i.test(line0)) return [{ kind: 'cantCounter', text: line }];
   if ((m = line0.match(/^this spell costs ((?:\{[^}]+\})+) more to cast for each target beyond the first$/i))) return [{ kind: 'strive', cost: m[1], text: line }];
   if ((m = line0.match(/^this spell costs \{(\d+|X)\} less to cast(?: for each (.+)|, where X is (.+)| if (.+))?$/i))) { const a = m[2] ? forEach(m[2]) : m[3] ? bigAmount(m[3]) : 1, c = m[4] ? parseCond(m[4]) : null; return a != null && (!m[4] || c) ? [{ kind: 'selfCost', times: m[1] === 'X' ? 1 : +m[1], amount: a, cond: c, text: line }] : null; }

@@ -480,3 +480,10 @@ test('Virtue of Loyalty untaps the creatures it just gave counters, and Canopy G
   const t = table([{ field: ['Virtue of Loyalty', 'Serra Angel', 'Craw Wurm'] }, {}]); t.g.obj(t.id('Craw Wurm')).tapped = true; go(t, 'end', 0); flow(t); is(t.pt('Craw Wurm'), '7/5'); is(tapped(t, 'Craw Wurm'), false);
   const u = table([{ field: ['Canopy Gargantuan', 'Grizzly Bears', 'Craw Wurm'], library: L(9, 'Wastes') }, {}], { step: 'untap' }); flow(u); is(u.pt('Grizzly Bears'), '4/4'); is(u.pt('Craw Wurm'), '10/8');
 });
+test('700.13: targeting an opponent, their permanent or a card in their graveyard is a crime; your own things aren\'t', () => {
+  const t = table([{ field: ['Raven of Fell Omens', ...L(2, 'Mountain'), 'Forest'], hand: ['Giant Growth', 'Shock', 'Shock'] }, { field: ['Craw Wurm'] }]); t.cast('Giant Growth', 'Raven of Fell Omens'); flow(t); is(t.life(1), 20); t.cast('Shock', 'Craw Wurm'); flow(t); is(t.life(1), 19); t.cast('Shock', 'p1'); flow(t); is(t.life(1), 17, 'the second crime this turn doesn\'t trigger');
+  const u = table([{ field: ['Raven of Fell Omens', 'Swamp'], hand: ['Reanimate'] }, { graveyard: ['Llanowar Elves'] }]); u.cast('Reanimate', 'Llanowar Elves'); flow(u); is(u.life(1), 19);
+});
+test('122.6: "whenever a +1/+1 counter is put on" triggers for every counter', () => {
+  const t = table([{ field: ['Fathom Mage', 'Hardened Scales', 'Forest'], hand: ['Battlegrowth'] }, {}]); t.cast('Battlegrowth', 'Fathom Mage'); flow(t); is(count(t, 'Fathom Mage', '+1/+1'), 2); is(t.g.player(0).hand.length, 2);
+});
