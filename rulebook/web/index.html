@@ -1,0 +1,42 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Rulebook</title>
+<meta name="claude:search" content="A chat that answers Magic: The Gathering rules questions. A person types a question or taps one of five coloured sample questions, and gets the answer, the reasons and the rule numbers, each of which opens the official text. Other names: judge, rules chatbot, rules assistant.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;1,400&family=Grenze:wght@600;700&display=swap">
+<link rel="stylesheet" href="style.css">
+</head><body>
+<header>
+  <h1>Rulebook</h1>
+  <nav><button id="new-chat" hidden>New chat</button><button id="open-test">Test models</button></nav>
+</header>
+<div class="stripe" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i></div>
+<main>
+  <section id="start">
+    <p class="lead">Ask how a card or a rule works. Answers are built from the real card text and the official rules, and every rule number opens the rule itself.</p>
+    <div id="fields"></div>
+  </section>
+  <section id="chat" aria-live="polite"></section>
+  <section id="test" hidden>
+    <h2>Test the models</h2>
+    <p>Six arguments with a known answer. Both models get the same question, and neither sees the settled answer. Each test asks Claude twice, on your plan.</p>
+    <div id="cases"></div>
+  </section>
+</main>
+<form id="ask">
+  <div class="row">
+    <label class="sr" for="question">Your question</label>
+    <textarea id="question" rows="1" placeholder="Ask a rules question"></textarea>
+    <button id="send" type="submit">Ask</button>
+  </div>
+  <div class="under">
+    <fieldset><legend class="sr">Which model answers</legend>
+      <label><input type="radio" name="speed" id="speed-careful" value="careful" checked><span>Careful (Opus 5.6)</span></label>
+      <label><input type="radio" name="speed" id="speed-fast" value="fast"><span>Fast (Haiku 5.5)</span></label>
+    </fieldset>
+    <small id="edition"></small>
+  </div>
+</form>
+<dialog id="sheet" aria-labelledby="sheet-title"><div class="top"><h2 id="sheet-title"></h2><button id="sheet-close">Close</button></div><div id="sheet-body"></div></dialog>
+<script type="module" src="app.js"></script>
+</body></html>
