@@ -121,7 +121,8 @@ main{flex:1;display:flex;flex-direction:column;min-height:0;gap:4px}
 #stack{position:fixed;inset-inline-end:12px;top:64px;width:334px;max-height:calc(100dvh - 200px);background:var(--panel);border-radius:11px;box-shadow:0 0 0 1px var(--line),0 14px 34px #0009;display:flex;flex-direction:column;z-index:20;overflow:hidden}
 .grip{display:flex;align-items:center;justify-content:space-between;padding:10px 14px 8px;cursor:grab;touch-action:none;min-height:46px}
 #stack-n{color:var(--soft);font-weight:500}
-#stack-items{list-style:none;margin:0;padding:4px 10px;flex:0 1 auto;min-height:min(210px,30dvh);overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+#stack-items{list-style:none;margin:0;padding:4px 10px;flex:0 1 auto;overflow-y:auto;display:flex;flex-direction:column;gap:6px}
+#stack-items:has(.item:not(.next)){min-height:min(210px,30dvh)}  /* one thing alone takes no more room than it needs: the table lies under it */
 .item{display:flex;gap:10px;background:var(--raise);border-radius:8px;padding:8px;position:relative;flex:none;border-inline-start:5px solid var(--who,transparent)}
 .item .thumb{align-self:start;width:46px;flex:none;border-radius:5px;aspect-ratio:46/52;background:linear-gradient(160deg,color-mix(in srgb,var(--fr) 60%,#fff),var(--fr));display:grid;place-items:center;overflow:hidden}
 .item .thumb svg{width:70%;fill:#fff}.item .thumb img{width:100%;height:100%;object-fit:cover}
@@ -190,6 +191,8 @@ dialog label{display:grid;gap:3px;font-size:14.5px;color:var(--soft)}dialog inpu
 @media(min-height:950px) and (min-width:1200px){#hand{--card:134px}}
 @media(max-height:780px){#hand{--card:94px;padding-block:9px 7px}header{min-height:46px;padding-block:3px}.plate{min-height:44px}.life{font-size:38px}.field{padding-block:12px 8px;gap:9px}.foe .field{padding-block:8px 14px}#bar{min-height:58px;padding-block:5px}}
 @media(max-width:900px){
+/* While you pick something on the table, the stack steps aside: only its title stays. A tap opens it. */
+#stack.aside:not(.small) :is(#ahead,#stack-who,#stack-items){display:none}#stack.aside{width:auto}
 #hand{--card:88px;padding:10px 8px 8px}header{gap:8px;padding:4px 8px;min-height:48px}#turn{font-size:20px;min-width:0;gap:6px}#turn small{font-size:13px}nav{gap:4px}nav button{padding-inline:10px}#phases li{padding-inline:9px}
 #stack{width:min(300px,78vw);inset-inline-end:6px;top:54px;max-height:46dvh}#bar{flex-wrap:wrap;gap:6px 12px;padding:7px 10px}#ask{flex-basis:100%;font-size:18px}#answers{flex:1}#answers button{flex:1;padding-inline:10px}kbd{display:none}
 .life{font-size:36px;min-width:52px;padding-inline-start:7px}.field{padding:12px 7px 8px;gap:9px}.row{gap:8px 9px}.gap{width:4px}

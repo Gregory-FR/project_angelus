@@ -136,7 +136,7 @@ function drawStack() {
   }
   $('#stack-items').replaceChildren(...lines);
   drawAhead();
-  const q = Q(); $('#stack-who').textContent = q ? `Waiting for ${who(q.player) === 'You' ? 'you' : who(q.player)}${q.kind === 'priority' ? ' to respond or pass' : ' to choose'}` : '';
+  const q = Q(); $('#stack').classList.toggle('aside', q?.kind === 'attack' || q?.kind === 'block' || q?.kind === 'choose' && q.options.some(o => o.id !== undefined && g.obj(o.id)?.zone === 'battlefield')); $('#stack-who').textContent = q ? `Waiting for ${who(q.player) === 'You' ? 'you' : who(q.player)}${q.kind === 'priority' ? ' to respond or pass' : ' to choose'}` : '';
 }
 /** "If nobody responds": what the table looks like once all of this has resolved. Worked out on a copy, a moment after the picture is drawn. */
 let aheadFor = '';
