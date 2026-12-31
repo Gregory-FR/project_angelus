@@ -34,6 +34,9 @@ export function table(players, { active = 0, step = 'main1', format, seed = 7, s
     can(key) { return g.decision.actions.some(a => a.key === key); },
     /** cast "Name", answering the questions that follow in turn: names, 'p1', numbers, 'yes', or whole answers */
     cast(name, ...ans) { const o = g.obj(t.id(name)); const face = o ? 0 : 0; g.answer({ do: `cast:${idIn(name, ['hand', 'command', 'graveyard', 'exile'])}${face ? ':' + face : ''}` }); return one(ans).say(...ans); },
+    /** cast it another way: 'facedown', 'fuse', 'escape' ... ; and special actions: 'up', 'door', 'plot', 'foretell' */
+    castAs(name, alt, ...ans) { g.answer({ do: `cast:${idIn(name, ['hand', 'command', 'graveyard', 'exile'])}:${ans[0]?.face ?? 0}${alt ? ':' + alt : ''}` }); if (ans[0]?.face !== undefined) ans.shift(); return one(ans).say(...ans); },
+    special(kind, name, k, ...ans) { g.answer({ do: `${kind}:${typeof name === 'number' ? name : t.id(name)}${k !== undefined ? ':' + k : ''}` }); return t.say(...ans); },
     play(name) { g.answer({ do: `play:${idIn(name, ['hand'])}` }); return t; },
     use(name, i = 0, ...ans) { const id = typeof name === 'number' ? name : t.id(name), c = g.ch(id), list = c.abilities.map((a, k) => [a, k]).filter(x => x[0].kind === 'activated'); g.answer({ do: `act:${id}:${list[i][1]}` }); return one(ans).say(...ans); },
     say(...ans) {

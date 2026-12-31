@@ -1,7 +1,7 @@
 // The referee. Runs a game as one long procedure that stops whenever a player must decide something.
 // Same decks + same seed + same answers = the same game, so every game can be replayed.
 import { matches, parseFilter } from './filter.js';
-import { makeDefs, manaValue, symbols, tokenDef, parseText, cap } from './oracle.js';
+import { offDef, makeDefs, manaValue, symbols, tokenDef, parseText, cap } from './oracle.js';
 import { computeField, offField } from './layers.js';
 import { readCost, payFrom, plan, showCost } from './mana.js';
 import { effectMethods } from './effects.js';
@@ -10,6 +10,7 @@ import { combatMethods } from './combat.js';
 import { manualMethods } from './manual.js';
 import { triggerMethods } from './triggers.js';
 import { specialMethods } from './special.js';
+import { faceDownMethods } from './facedown.js';
 
 const SHARED = new Set(['def', 'srcDef', 'defs', 'ability', 'effect', 'ch', 'lki', 'src', 'trig', 'token', 'steps', 'mods', 'filter', 'card', 'sacrificed', 'castList']);
 function clone(v, k) {
@@ -32,10 +33,10 @@ export class Game {
     this.setup = setup; this.record = []; this.rev = 0; this._field = null; this.listeners = [];
     const life = format === 'commander' ? 40 : 20;
     this.s = {
-      players: players.map((p, i) => ({ i, name: p.name, life: p.life ?? life, poison: 0, energy: 0, mana: [], library: [], hand: [], graveyard: [], landPlays: 0, extraLands: 0, turnStart: -1, cmdDamage: {}, cmdCasts: {}, lost: false, drewEmpty: false, turnsTaken: 0 })),
+      players: players.map((p, i) => ({ i, name: p.name, life: p.life ?? life, poison: 0, energy: 0, mana: [], tied: [], library: [], hand: [], graveyard: [], landPlays: 0, extraLands: 0, turnStart: -1, cmdDamage: {}, cmdCasts: {}, lost: false, drewEmpty: false, turnsTaken: 0 })),
       objs: {}, zones: { battlefield: [], exile: [], stack: [], command: [] }, lki: {}, moved: {},
       fx: [], rulesFor: [], linked: {}, pend: [], delayed: [], until: [], shields: {}, turn: 0, active: 0, step: null, ts: 1, nextId: 1, nextCard: 1, rng: seed >>> 0 || 1,
-      did: {}, log: [], extraTurns: [], extraPhases: [], combat: null, monarch: null, over: null, fog: false, priority: null, passes: 0, stateTriggered: {}, onceUsed: {}, searching: null,
+      did: {}, log: [], extraTurns: [], turnControl: [], extraPhases: [], combat: null, monarch: null, over: null, fog: false, priority: null, passes: 0, stateTriggered: {}, onceUsed: {}, searching: null,
     };
     this.decks = players;
     players.forEach((p, i) => {
@@ -65,7 +66,9 @@ export class Game {
   order(from = this.s.active) { const n = this.s.players.length; return Array.from({ length: n }, (_, k) => (from + k) % n).filter(i => !this.s.players[i].lost); }
   opponents(i) { return this.order(i).filter(j => j !== i); }
   next(i) { const n = this.s.players.length; for (let k = 1; k <= n; k++) { const j = (i + k) % n; if (!this.s.players[j].lost) return j; } return i; }
-  name(k) { return isPlayer(k) ? this.player(+k.slice(1)).name : this.ch(k)?.name || this.obj(k)?.name || 'a face-down card'; }
+  name(k) { return isPlayer(k) ? this.player(+k.slice(1)).name : this.ch(k)?.name || this.obj(k)?.name || (this.obj(k)?.doors ? 'a Room with both doors locked' : 'a face-down card'); }
+  /** Does it have this name? A split card away from the stack has two (709.4b). */
+  named(id, n) { const c = this.ch(id); return !!c && (c.name === n || !!c.names?.includes(n)); }
   permanents(filter, ctx) { return [...this.field().values()].filter(c => !filter || matches(filter, c, this.fctx(ctx))); }
   fctx(ctx = {}) { return { ...ctx, selfPower: ctx.selfPower ?? (ctx.self != null ? this.ch(ctx.self)?.power : 0), chosenType: this.obj(ctx.self)?.chosen?.type, chosenColor: this.obj(ctx.self)?.chosen?.color }; }
   random() { let t = (this.s.rng += 0x6D2B79F5) | 0; this.s.rng >>>= 0; t = Math.imul(t ^ t >>> 15, t | 1); t ^= t + Math.imul(t ^ t >>> 7, t | 61); return ((t ^ t >>> 14) >>> 0) / 4294967296; }
@@ -95,7 +98,7 @@ export class Game {
   }
   zoneList(zone, owner) { return ['library', 'hand', 'graveyard'].includes(zone) ? this.player(owner)[zone] : this.s.zones[zone]; }
   /** Control changed hands: it's "new" for summoning sickness and leaves combat (506.4). */
-  noteControl(id, who) { const o = this.obj(id); if (o.controller0 === who) return; o.controller0 = who; o.since = this.s.ts++; o.attacking = null; o.blocking = null; }
+  noteControl(id, who) { const o = this.obj(id); if (o.controller0 === who) return; o.controller0 = who; o.since = this.s.ts++; o.attacking = null; o.blocking = null; o.band = null; }
 
   // ---------- asking players ----------
   /** The only place where the game waits. `d` may be a function so that it can be rebuilt after a manual change. */
@@ -103,6 +106,7 @@ export class Game {
     for (;;) {
       const q = typeof d === 'function' ? d() : d;
       if (!q) return null;
+      const by = this.decider(q.player); if (by !== q.player) q.by = by; // somebody else decides for them this turn (722.5)
       this.decision = q;
       const a = yield q;
       if (a && a.manual) {
@@ -175,9 +179,10 @@ export class Game {
     while (!this.s.over) {
       yield* this.turn(start); start = null;
       if (this.s.over) break;
-      const extra = this.s.extraTurns.pop();
+      this.endControl(this.s.active); const extra = this.s.extraTurns.pop();
       this.s.active = extra !== undefined && !this.s.players[extra].lost ? extra : this.next(this.s.active);
     }
+    for (const id of [...s.zones.battlefield, ...s.zones.stack]) this.revealDown(this.obj(id)); // 708.9
     this.log(this.s.over.text, { big: true });
   }
   *mulligans() { // 103.5, all decisions first, then together
@@ -199,11 +204,12 @@ export class Game {
   /** Moves a card without any event. A new object each time (400.7). Returns the new id. */
   relocate(id, zone, { where = 'bottom', controller, ...more } = {}) {
     const o = this.obj(id); if (!o) return null;
-    if (o.zone === 'battlefield' || o.zone === 'stack') this.s.lki[id] = this.ch(id);
+    if (o.zone === 'battlefield' || o.zone === 'stack') { this.s.lki[id] = this.ch(id); if (!more.faceDown) this.revealDown(o); }
     const list = this.zoneList(o.zone, o.owner), at = list.indexOf(id); if (at >= 0) list.splice(at, 1);
     delete this.s.objs[id];
     const keepFace = zone === 'stack' || zone === 'battlefield' ? o.def : null;
     const base = { cardId: o.cardId, defs: o.defs, def: keepFace && o.copied == null ? keepFace : o.defs ? o.defs[0] : o.def, owner: o.owner, controller: controller ?? o.owner, commander: o.commander, token: o.token, ...more };
+    if (zone === 'battlefield' && !more.faceDown && base.def?.subtypes.includes('Room') && base.defs?.length > 1) { base.doors = base.defs.map(() => false); if (o.zone === 'stack') base.doors[base.def.face] = true; }
     const nid = this.make(base, zone, where);
     this.s.moved[id] = nid; return nid;
   }
@@ -211,7 +217,7 @@ export class Game {
   // ---------- turn ----------
   *turn(startStep) {
     const s = this.s, me = s.active, p = s.players[me];
-    s.turn++; p.turnsTaken++; s.did = {}; s.onceUsed = {}; s.fog = false; p.turnStart = s.ts++; p.landPlays = 0; p.extraLands = 0; s.extraPhases = [];
+    s.turn++; p.turnsTaken++; s.did = {}; s.onceUsed = {}; s.fog = false; p.turnStart = s.ts++; p.landPlays = 0; p.extraLands = 0; s.extraPhases = []; this.startControl(me);
     this.dirty();
     this.log(`Turn ${s.turn}: ${p.name}`, { big: true, player: me });
     let phases = ['untap', 'upkeep', 'draw', 'main1', 'combat', 'main2', 'end', 'cleanup'];
@@ -267,7 +273,7 @@ export class Game {
     if (until === 'eot') s.objsRules = null;
     this.dirty();
   }
-  emptyMana() { for (const p of this.s.players) p.mana = []; }
+  emptyMana() { for (const p of this.s.players) p.mana = [], p.tied = []; }
   untapAll(ids) { const ev = []; for (const id of ids) { const o = this.obj(id); if (o?.tapped) { o.tapped = false; ev.push({ type: 'untapped', id }); } } this.dirty(); this.fire(ev); }
   tapAll(ids) { const ev = []; for (const id of ids) { const o = this.obj(id); if (o && !o.tapped) { o.tapped = true; ev.push({ type: 'tapped', id }); } } this.dirty(); this.fire(ev); }
   /** Every ability that sets a rule for players: on the battlefield and from emblems. Gives [characteristics, ability]. */
@@ -371,7 +377,7 @@ export class Game {
   saved(id) {
     const o = this.obj(id);
     if (o.counters.shield > 0) { o.counters.shield--; o.damage = 0; o.deathtouched = false; this.dirty(); this.log(`A shield counter saves ${this.name(id)}.`); return true; }
-    if (o.regen > 0) { o.regen--; o.damage = 0; o.deathtouched = false; o.attacking = null; o.blocking = null; if (!o.tapped) this.tapAll([id]); this.dirty(); this.log(`${this.name(id)} regenerates.`); return true; }
+    if (o.regen > 0) { o.regen--; o.damage = 0; o.deathtouched = false; o.attacking = null; o.blocking = null; o.band = null; if (!o.tapped) this.tapAll([id]); this.dirty(); this.log(`${this.name(id)} regenerates.`); return true; }
     return false;
   }
   lose(i, why, quiet) {
@@ -379,6 +385,7 @@ export class Game {
     this.fire([{ type: 'playerLost', player: i }]);
     const s = this.s; // 800.4a
     s.fx = s.fx.filter(f => !(f.you === i && f.mods.some(m => m.control !== undefined)));
+    for (const o of Object.values(s.objs)) if (o.owner === i) this.revealDown(o); for (const x of s.players) if (x.controlledBy === i) delete x.controlledBy; s.turnControl = s.turnControl.filter(x => x.by !== i && x.player !== i);
     this.dirty();
     const keepOut = [...this.field().values()].filter(c => c.controller === i && c.owner !== i).map(c => c.id);
     for (const o of Object.values(s.objs)) if (o.owner === i || o.kind === 'ability' && o.controller === i) { const l = this.zoneList(o.zone, o.owner ?? i), k = l.indexOf(o.id); if (k >= 0) l.splice(k, 1); if (o.zone === 'battlefield') s.lki[o.id] = this.ch(o.id); delete s.objs[o.id]; }
@@ -441,7 +448,7 @@ export class Game {
     if (a.opponents) return this.opponents(ctx.you).length;
     if (a.minus !== undefined) return -this.num(a.minus, ctx);
     if (a.life) return this.player(ctx.you).life;
-    if (a.typesInGraves) { const t = new Set(); for (const p of this.s.players) for (const id of p.graveyard) this.plain(id).types.forEach(x => t.add(x)); return t.size; }
+    if (a.typesInGraves) { const t = new Set(); for (const p of this.s.players) if (a.whose !== 'you' || p.i === ctx.you) for (const id of p.graveyard) this.plain(id).types.forEach(x => t.add(x)); return t.size; }
     if (a.blocking) return this.obj(ctx.self)?.blocking?.length || 0;
     if (a.sum !== undefined) return a.sum.reduce((n, x) => n + this.num(x, ctx), 0);
     if (a.stat) { const c = a.of.ref === 'self' ? (this.obj(ctx.self)?.zone === 'battlefield' ? this.ch(ctx.self) : ctx.src || this.ch(ctx.self)) : a.of.ref === 'sacrificed' ? ctx.sacrificed : this.ch(ctx.it?.[0]); return c?.[a.stat] ?? 0; }
@@ -453,7 +460,7 @@ export class Game {
     return 0;
   }
   /** Characteristics without computing the layers (for cards in graveyards, while the layers are being worked out). */
-  plain(id) { const o = this.obj(id), d = o.def; return { id, name: d.name, types: d.types, subtypes: d.subtypes, supertypes: d.supertypes, colors: d.colors, keywords: new Set(d.abilities.filter(a => a.kind === 'keyword').map(a => a.k)), mv: manaValue(d.cost), power: d.power, toughness: d.toughness, owner: o.owner, controller: o.owner, counters: {}, token: o.token }; }
+  plain(id) { const o = this.obj(id), d = offDef(o); return { id, name: d.name, names: d.names, types: d.types, subtypes: d.subtypes, supertypes: d.supertypes, colors: d.colors, keywords: new Set(d.abilities.filter(a => a.kind === 'keyword').map(a => a.k)), mv: manaValue(d.cost), power: d.power, toughness: d.toughness, owner: o.owner, controller: o.owner, counters: {}, token: o.token }; }
   cond(c, ctx) {
     if (!c) return true;
     const field = ctx.field || this.field(), self = this.obj(ctx.self), lki = ctx.src || this.s.lki[ctx.self], cmp = (a, op, b) => op === '>=' ? a >= b : a <= b;
@@ -465,6 +472,7 @@ export class Game {
       case 'wasCast': return (!!self?.wasCast && (!c.hand || self.castFrom === 'hand')) !== !!c.not;
       case 'oppLife': return this.opponents(ctx.you).some(i => cmp(this.player(i).life, c.op, c.n));
       case 'inGraveyard': return self?.zone === 'graveyard';
+      case 'escaped': return !!(self?.escaped ?? lki?.escaped) !== !!c.not;
       case 'evoked': return !!self?.evoked;
       case 'echoDue': return !!self && !self.marks?.echo;
       case 'yourTurn': return (this.s.active === ctx.you) !== !!c.not;
@@ -485,5 +493,5 @@ export class Game {
     return false;
   }
 }
-Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, specialMethods);
+Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, specialMethods, faceDownMethods);
 export { readCost, payFrom, plan, showCost, tokenDef, parseText, parseFilter, cap, matches };

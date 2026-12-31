@@ -3,6 +3,7 @@
 import { matches } from './filter.js';
 import { makeDefs, tokenDef, parseText, cap, keyword } from './oracle.js';
 import { readCost } from './mana.js';
+import { downDef } from './down.js';
 const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.slice(1), pk = i => 'p' + i;
 const PERMANENT = ['artifact', 'battle', 'creature', 'enchantment', 'land', 'planeswalker'];
 
@@ -40,12 +41,12 @@ export const effectMethods = {
     const entering = [];
     for (const m of list) if (m.to === 'battlefield') { const plan = yield* this.howItEnters(m, before); if (plan) entering.push([m, plan]); else m.to = null; }
     list = list.filter(m => m.to);
-    if (list.some(m => m.from === 'battlefield')) for (const m of list) if (m.from === 'battlefield') { const o = this.obj(m.id), c = before.get(m.id); if (c) { c.attachedTo = o.attachedTo; m.attached = [...before.keys()].filter(i => this.obj(i)?.attachedTo === m.id); } m.damagedBy = o.damagedBy; m.wasAttacking = o.attacking; }
+    if (list.some(m => m.from === 'battlefield')) for (const m of list) if (m.from === 'battlefield') { const o = this.obj(m.id), c = before.get(m.id); if (c) { c.attachedTo = o.attachedTo; m.attached = [...before.keys()].filter(i => this.obj(i)?.attachedTo === m.id); } m.damagedBy = o.damagedBy; m.escaped = o.escaped; m.wasAttacking = o.attacking; }
     const events = [];
     for (const m of list) {
       const o = this.obj(m.id), was = m.from === 'battlefield' ? before.get(m.id) || this.ch(m.id) : this.ch(m.id), plan = entering.find(e => e[0] === m)?.[1];
       if (o.kind === 'ability') { this.offStack(m.id); continue; }
-      const extra = m.to === 'battlefield' ? { controller: m.controller ?? o.controller ?? o.owner, x: o.x, kicked: o.kicked, wasCast: o.wasCast && m.from === 'stack', castFrom: o.castFrom, faceDown: m.faceDown, evoked: o.evoked && m.from === 'stack', dashed: o.dashed && m.from === 'stack', suspendHaste: o.suspendHaste && m.from === 'stack', extraSubs: plan.subs, ...plan.fields } : m.to === 'exile' && m.faceDown ? { faceDown: true } : {};
+      const extra = m.to === 'battlefield' ? { down: m.faceDown ? m.down : undefined, escaped: o.escaped && m.from === 'stack', controller: m.controller ?? o.controller ?? o.owner, x: o.x, kicked: o.kicked, wasCast: o.wasCast && m.from === 'stack', castFrom: o.castFrom, faceDown: m.faceDown, evoked: o.evoked && m.from === 'stack', dashed: o.dashed && m.from === 'stack', suspendHaste: o.suspendHaste && m.from === 'stack', extraSubs: plan.subs, ...plan.fields } : m.to === 'exile' && m.faceDown ? { faceDown: true } : {};
       const nid = this.relocate(m.id, m.to, { where: m.where === 'top' ? 'top' : 'bottom', ...extra });
       if (nid == null) continue;
       map[m.id] = nid; if (ctx?.map) ctx.map[m.id] = nid;
@@ -64,7 +65,7 @@ export const effectMethods = {
       }
       if (m.to === 'graveyard') events.push({ type: 'toGraveyard', ...base });
       if (m.from === 'graveyard') events.push({ type: 'leftGraveyard', ...base });
-      if (m.to === 'battlefield') { events.push({ type: 'enters', id: m.newId, ch: now, from: m.from }); for (const [k, v] of Object.entries(this.obj(m.newId).counters)) if (v > 0) events.push({ type: 'countersPut', id: m.newId, kind: k, amount: v, player: now.controller, ch: now }); for (let k = 1; k <= (this.obj(m.newId).counters.lore || 0); k++) events.push({ type: 'chapter', id: m.newId, chapter: k, ch: now }); }
+      if (m.to === 'battlefield') { events.push({ type: 'enters', id: m.newId, ch: now, from: m.from }); const n0 = this.obj(m.newId); if (n0.doors) n0.doors.forEach((open, door) => { if (open) events.push({ type: 'unlock', id: m.newId, door, player: now.controller, ch: now }); }); for (const [k, v] of Object.entries(this.obj(m.newId).counters)) if (v > 0) events.push({ type: 'countersPut', id: m.newId, kind: k, amount: v, player: now.controller, ch: now }); for (let k = 1; k <= (this.obj(m.newId).counters.lore || 0); k++) events.push({ type: 'chapter', id: m.newId, chapter: k, ch: now }); }
       if (m.cause === 'sacrifice') events.push({ type: 'sacrifice', ...base, player: m.was.controller });
       if (m.cause === 'discard') events.push({ type: 'discard', ...base, player: m.was.owner });
       if (m.from !== 'library' || m.to !== 'hand') this.logMove(m);
@@ -75,9 +76,9 @@ export const effectMethods = {
     return map;
   },
   logMove(m) {
-    const n = m.was?.name || 'A card', token = m.was?.token;
+    const n = m.was?.name || (m.was?.faceDown ? 'A face-down card' : 'A card'), token = m.was?.token;
     if (m.silent) return;
-    if (m.to === 'battlefield') this.log(`${this.obj(m.newId)?.kind !== "token" && this.obj(m.newId)?.def?.name !== this.name(m.newId) && !this.obj(m.newId)?.faceDown && this.obj(m.newId)?.def ? `${this.obj(m.newId).def.name} enters the battlefield as ${this.name(m.newId)}` : `${this.name(m.newId)} enters the battlefield`}${this.obj(m.newId)?.tapped ? ' tapped' : ''}.`, { id: m.newId });
+    if (m.to === 'battlefield') this.log(cap(`${this.obj(m.newId)?.kind !== "token" && this.obj(m.newId)?.def?.name !== this.name(m.newId) && !this.obj(m.newId)?.faceDown && !this.obj(m.newId)?.doors && this.obj(m.newId)?.def ? `${this.obj(m.newId).def.name} enters the battlefield as ${this.name(m.newId)}` : `${this.name(m.newId)} enters the battlefield`}${this.obj(m.newId)?.tapped ? ' tapped' : ''}.`), { id: m.newId });
     else if (m.from === 'battlefield' && m.to === 'graveyard') this.log(m.was.types.includes('creature') ? `${n} dies.` : `${n} goes to the graveyard.`);
     else if (m.to === 'graveyard' && m.from !== 'stack') this.log(`${n} goes to the graveyard.`);
     else if (m.to === 'exile') this.log(`${n} is exiled.`);
@@ -90,7 +91,7 @@ export const effectMethods = {
     const add = (k, n) => { plan.counters[k] = (plan.counters[k] || 0) + n; };
     // as it would exist on the battlefield: what do continuous effects do to its own abilities?
     const look = () => {
-      if (!def) return { abilities: [], types: ['creature'], subtypes: [], supertypes: [], colors: [], keywords: new Set(), controller: you, owner: o.owner, id: m.id, counters: {} };
+      if (!def) return { ...downDef(m.down), faceDown: true, mv: 0, keywords: new Set(), rules: [], controller: you, owner: o.owner, id: m.id, counters: {} };
       const saved = this.s.objs[m.id], cached = this._cache, fake = { ...o, zone: 'battlefield', def, controller: you, controller0: you, tapped: false, counters: {}, ts: this.s.ts + 1, since: this.s.ts + 1, attachedTo: null, attacking: null, blocking: null, faceDown: false };
       this.s.objs[m.id] = fake; this.s.zones.battlefield.push(m.id); this._cache = null;
       const c = this.field().get(m.id); this.s.zones.battlefield.pop(); this.s.objs[m.id] = saved; this._cache = cached; if (cached) this._field = cached; else this.dirty();
@@ -275,9 +276,9 @@ export const effectMethods = {
       const id = this.make({ cardId: this.s.nextCard++, def, owner: you, controller: you, token: true }, 'exile'); ids.push(id); plans.push(yield* this.howItEnters({ id, to: 'battlefield', tapped }, before));
     }
     const out = [];
-    ids.forEach((id, k) => { const o = this.obj(id), l = this.s.zones.exile; l.splice(l.indexOf(id), 1); o.zone = 'battlefield'; this.s.zones.battlefield.push(id); o.since = this.s.ts++; o.controller0 = you; o.tapped = plans[k].tapped; if (plans[k].def) o.def = plans[k].def; for (const [c, v] of Object.entries(plans[k].counters)) if (v > 0) o.counters[c] = v; Object.assign(o, plans[k].fields); if (attacking && this.s.combat) o.attacking = attacking; out.push(id); });
+    ids.forEach((id, k) => { const o = this.obj(id), l = this.s.zones.exile; if (def.roomDefs) { o.roomDefs = def.roomDefs; o.doors = def.roomDefs.map(() => false); } l.splice(l.indexOf(id), 1); o.zone = 'battlefield'; this.s.zones.battlefield.push(id); o.since = this.s.ts++; o.controller0 = you; o.tapped = plans[k].tapped; if (plans[k].def) o.def = plans[k].def; for (const [c, v] of Object.entries(plans[k].counters)) if (v > 0) o.counters[c] = v; Object.assign(o, plans[k].fields); if (attacking && this.s.combat) o.attacking = attacking; out.push(id); });
     this.dirty();
-    if (n) this.log(`${this.player(you).name} makes ${n > 1 ? n + ' ' : 'a '}${def.name}${n > 1 && !/Token$/.test(def.name) ? ' tokens' : n > 1 ? 's' : ''}.`, { id: out[0] });
+    if (n) this.log(`${this.player(you).name} makes ${n > 1 ? n + ' ' : 'a '}${def.name || (def.down ? 'nameless 2/2' : 'Room')}${n > 1 && !/Token$/.test(def.name) ? ' tokens' : n > 1 ? 's' : ''}.`, { id: out[0] });
     for (const id of out) { const c = this.ch(id); ev.push({ type: 'enters', id, ch: c, from: null }, { type: 'tokenMade', id, player: you, ch: c }); for (const [k, v] of Object.entries(this.obj(id).counters)) ev.push({ type: 'countersPut', id, kind: k, amount: v, player: you, ch: c }); }
     this.fire(ev, before); return out;
   },
@@ -332,12 +333,12 @@ export const effectMethods = {
       yield* this.carryOut(o.ability, effect, ctx, o.name); this.offStack(id);
       return;
     }
-    const def = o.def, permanent = def.types.some(t => PERMANENT.includes(t));
-    this.log(`${def.name} resolves.`, { resolves: id });
+    const def = o.faceDown ? downDef(o.down) : o.def, permanent = def.types.some(t => PERMANENT.includes(t));
+    this.log(`${o.faceDown ? 'The face-down creature' : def.name} resolves.`, { resolves: id });
     if (permanent) {
       const attachTo = def.subtypes.includes('Aura') ? ctx.targets[0][0] : null;
       if (o.isCopy) { this.offStackCopyToToken(id); }
-      yield* this.moveAll([{ id, to: 'battlefield', controller: o.controller, attachTo }]);
+      yield* this.moveAll([{ id, to: 'battlefield', controller: o.controller, attachTo, faceDown: o.faceDown, down: o.down }]);
       return;
     }
     const spell = def.abilities.find(a => a.kind === 'spell');
@@ -426,7 +427,11 @@ export const effectMethods = {
       case 'fromHand': { const o = this.player(you).hand.filter(i => matches({ ...st.filter, card: undefined }, this.ch(i), { you, self: ctx.self })); const r = yield* this.choose(you, 'fromHand', 'Put a card from your hand onto the battlefield?', o.map(i => this.opt(i)), { min: 0, max: 1 }); if (r.length) { const m = yield* this.moveAll(r.map(id => ({ id, to: 'battlefield', controller: you, tapped: st.tapped }))); ctx.it = Object.values(m); } return; }
       case 'control': { const ids = field(); if (ids.length) { this.addFx(you, ctx.self, ids, [{ layer: 2, control: you }], st.eot ? 'eot' : st.whileSource ? 'source' : null); this.field(); for (const i of ids) this.log(`${this.player(you).name} gains control of ${this.name(i)}.`); } return; }
       case 'attach': { const t = this.objsOf(st.to, ctx)[0]; if (t && this.obj(ctx.self)?.zone === 'battlefield') { const o = this.obj(ctx.self); if (o.attachedTo !== t) { o.attachedTo = t; o.ts = s.ts++; this.dirty(); this.log(`${this.name(ctx.self)} is attached to ${this.name(t)}.`); } } return; }
-      case 'transform': for (const id of field()) { const o = this.obj(id); if (o.defs?.length > 1 && /transform|meld/.test(o.def.layout || '')) { o.def = o.defs[o.def.face ? 0 : 1]; this.dirty(); this.log(`It transforms into ${o.def.name}.`); this.fire([{ type: 'transforms', id, ch: this.ch(id) }]); } } return;
+      case 'manifest': { const out = []; for (const p of players(st.who)) out.push(...(yield* this.manifestTop(p, n(st.amount), st.how, st.dread))); ctx.it = out; return; }
+      case 'turnUp': for (const id of field()) yield* this.turnUp(id); return;
+      case 'turnDown': for (const id of field()) this.turnDown(id); return;
+      case 'controlTurn': if (st.extra) { const t = s.turnControl.at(-1); if (t?.by === you) t.extra = true; } else for (const p of players(st.who)) { s.turnControl.push({ player: p, by: you }); this.log(`${this.player(you).name} will control ${this.player(p).name}'s next turn.`); } return;
+      case 'transform': for (const id of field()) { const o = this.obj(id); if (!o.faceDown && o.defs?.length > 1 && /transform|meld/.test(o.def.layout || '')) { o.def = o.defs[o.def.face ? 0 : 1]; this.dirty(); this.log(`It transforms into ${o.def.name}.`); this.fire([{ type: 'transforms', id, ch: this.ch(id) }]); } } return;
       case 'regenerate': for (const id of field()) this.obj(id).regen = (this.obj(id).regen || 0) + 1; return;
       case 'fog': s.fog = true; this.log('Combat damage is prevented this turn.'); return;
       case 'copySpell': { const k = this.objsOf(st.what, ctx)[0] ?? ctx.stackSpell; const o = this.obj(k); if (o?.zone === 'stack') for (let i = 0, m = n(st.amount); i < Math.min(m, 100); i++) yield* this.copySpell(k, you); return; }
@@ -460,9 +465,9 @@ export const effectMethods = {
     return yield* this.payMana(p, readCost(cost, ctx?.x ?? 0), title);
   },
   *counterIt(id) {
-    const o = this.obj(id); if (o.kind === 'ability') { this.log(`${o.name}'s ability is countered.`); this.offStack(id); return; }
-    if (o.def.abilities.some(a => a.kind === 'cantCounter' || a.kind === 'static' && a.mods?.some(m => m.rule === "can't be countered"))) { this.log(`${o.def.name} can't be countered.`); return; }
-    this.log(`${o.def.name} is countered.`); if (o.isCopy) this.offStack(id); else yield* this.moveAll([{ id, to: 'graveyard' }]);
+    const o = this.obj(id), name = this.name(id); if (o.kind === 'ability') { this.log(`${o.name}'s ability is countered.`); this.offStack(id); return; }
+    if (o.noCounter || !o.faceDown && o.def.abilities.some(a => a.kind === 'cantCounter' || a.kind === 'static' && a.mods?.some(m => m.rule === "can't be countered"))) { this.log(`${cap(name)} can't be countered.`); return; }
+    this.log(`${cap(name)} is countered.`); if (o.isCopy) this.offStack(id); else yield* this.moveAll([{ id, to: 'graveyard' }]);
   },
   *lookTop(you, n, how) {
     const lib = this.player(you).library, top = lib.slice(0, n); if (!top.length) return;
@@ -507,10 +512,10 @@ export const effectMethods = {
     const rest = seen.filter(i => this.obj(i)?.zone === 'exile'); this.shuffleList(rest); for (const i of rest) this.relocate(i, 'library');
   },
   *copySpell(id, you) {
-    const o = this.obj(id), nid = this.s.nextId++; this.s.objs[nid] = { ...o, id: nid, controller: you, owner: you, isCopy: true, commander: false, targets: o.targets?.map(t => [...t]), ts: this.s.ts++, counters: {}, cardId: this.s.nextCard++ };
-    this.s.zones.stack.push(nid); this.dirty(); this.log(`${this.player(you).name} copies ${o.def.name}.`);
+    const o = this.obj(id), nid = this.s.nextId++; this.s.objs[nid] = { ...o, id: nid, controller: you, owner: you, isCopy: true, commander: false, targets: o.targets?.map(t => [...t]), ts: this.s.ts++, counters: {}, cardId: this.s.nextCard++, noCounter: false, ...(o.faceDown ? { def: downDef(o.down), defs: undefined } : {}) };
+    this.s.zones.stack.push(nid); this.dirty(); this.log(`${this.player(you).name} copies ${this.name(id)}.`);
     const eff = o.effect || o.def.abilities.find(a => a.kind === 'spell')?.effect;
-    if (o.targets?.flat().length && eff?.targets.length && (yield* this.yes(you, `Choose new targets for the copy of ${o.def.name}?`))) { const t = yield* this.pickTargets(you, eff, this.s.objs[nid], {}); if (t) this.s.objs[nid].targets = t.targets; }
+    if (o.targets?.flat().length && eff?.targets.length && (yield* this.yes(you, `Choose new targets for the copy of ${this.name(id)}?`))) { const t = yield* this.pickTargets(you, eff, this.s.objs[nid], {}); if (t) this.s.objs[nid].targets = t.targets; }
     this.targetedEvents(this.s.objs[nid]); this.fire([{ type: 'copied', id: nid, player: you, ch: this.ch(nid) }]); return nid;
   },
 };

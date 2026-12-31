@@ -87,6 +87,7 @@ function forEach(s) {
   let m;
   if ((m = s.match(/^(\S+) counter on (~|it)$/i))) return { counters: m[1].toLowerCase(), on: { ref: m[2] === '~' ? 'self' : 'it' } };
   if ((m = s.match(/^card in (your|their) hand$/i))) return { hand: 'you' };
+  if (/^card type among cards in your graveyard$/i.test(s)) return { typesInGraves: true, whose: 'you' };
   if ((m = s.match(/^(.+?) in your graveyard$/i))) { const f = parseFilter(m[1]); return f && { countGrave: f, whose: 'you' }; }
   if (/^opponent(?: you have)?$/i.test(s)) return { opponents: true };
   if (/^creature (?:it's|it is|~ is) blocking$/i.test(s)) return { blocking: true };
@@ -280,6 +281,11 @@ const CLAUSES = [
   R(/^do the cascade procedure$/i, () => [{ do: 'cascade' }]),
   R(/^(?:it|~) becomes? renowned$/i, () => [{ do: 'mark', mark: 'renowned' }]),
   R(/^the player loses the game$|^(?:(you|that player|target player) )?loses? the game$/i, (m, p) => { const who = ref(m[1] || 'that player', p); return who && [{ do: 'lose', who }]; }),
+  R(/^(?:(that player|its controller|its owner|that card's owner|target player|target opponent|each player|you) )?(manifests?|cloaks?) (?:the top card|the top (\w+) cards|cards from the top) of (?:your|their) library$/i, (m, p) => { const who = ref((m[1] || 'you').replace(/that card's owner/i, 'its owner'), p), n = m[3] ? amount(m[3]) : 1; return who && n != null && !/^cards from/i.test(m[3] || '') ? [{ do: 'manifest', who, amount: n, how: /cloak/i.test(m[2]) ? 'cloak' : 'manifest' }] : null; }),
+  R(/^(?:(that player|its controller|its owner|target player|target opponent|each player|you) )?manifests? dread$/i, (m, p) => { const who = ref(m[1] || 'you', p); return who && [{ do: 'manifest', who, amount: 1, how: 'manifest', dread: true }]; }),
+  R(/^turn (.+?) face (up|down)$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: /up/i.test(m[2]) ? 'turnUp' : 'turnDown', what: r }] : null; }),
+  R(/^(?:you )?(?:gain )?control (?:of )?(target player|target opponent) during that player's next turn$/i, (m, p) => { const who = ref(m[1], p); return who && [{ do: 'controlTurn', who }]; }),
+  R(/^after that turn, that player takes an extra turn$/i, () => [{ do: 'controlTurn', extra: true }]),
   R(/^you win the game$/i, () => [{ do: 'win' }]),
   R(/^take an extra turn after this one$/i, () => [{ do: 'extraTurn' }]),
   R(/^you may play an additional land this turn$/i, () => [{ do: 'extraLand' }]),
@@ -320,6 +326,7 @@ export function parseCond(s) {
     [/^you cast it$|^it was cast$|^you cast it from your hand$|^you didn't cast it from your hand$|^it wasn't cast$/i, m => ({ c: 'wasCast', hand: /hand/i.test(m[0]), not: /n't/.test(m[0]) })],
     [/^an opponent has (\d+) or (more|less) life$/i, m => ({ c: 'oppLife', op: /more/i.test(m[2]) ? '>=' : '<=', n: +m[1] })],
     [/^~ is in your graveyard$/i, () => ({ c: 'inGraveyard' })],
+    [/^(?:it|~) escaped$/i, () => ({ c: 'escaped' })],
     [/^its evoke cost was paid$/i, () => ({ c: 'evoked' })],
     [/^it's (?:not )?your turn$|^it isn't your turn$/i, m => ({ c: 'yourTurn', not: /not|isn't/i.test(m[0]) })],
     [new RegExp(`^you control (${NUM}) or (more|fewer) (.+)$`, 'i'), m => { const f = parseFilter(m[3]); return f && { c: 'count', filter: withYou(f), op: /more/i.test(m[2]) ? '>=' : '<=', n: toNumber(m[1]) }; }],
@@ -385,6 +392,7 @@ function sentence(s, p, before) {
     return inner && [{ do: 'delay', at: /upkeep/i.test(when) ? 'upkeep' : 'end', your: /your/i.test(when), steps: inner, text: what }];
   }
   if ((m = s.match(/^exile (.+)$/i)) && false) return null;
+  if ((m = s.match(/^(sacrifice (?:it|~)) unless it escaped$/i))) { const inner = sentence(m[1], p, before); return inner && [{ do: 'if', cond: { c: 'escaped', not: true }, steps: inner }]; }
   if ((m = s.match(/^(.+?) unless you (pay|sacrifice|discard|return) (.+)$/i))) { const c = parseCost(`${m[2]} ${m[3]}`.replace(/^pay \{/i, '{')), inner = c && sentence(m[1], p, before); return inner && [{ do: 'special', fn: 'unlessPay', cost: c, steps: inner, text: cap(`${m[2]} ${m[3]}`) }]; }
   if ((m = s.match(/^pay ((?:\{[^}]+\})+)$/i))) return [{ do: 'mayPay', cost: m[1], text: s, then: [] }];
   if ((m = s.match(/^you may pay ((?:\{[^}]+\})+)$/i))) return [{ do: 'mayPay', cost: m[1], text: s, then: [] }];
@@ -511,6 +519,7 @@ const TRIGGERS = [
   S(new RegExp(`^${WHO} search(?:es)? (?:their|your) library$`, 'i'), m => ({ on: ['search'], who: who(m[1]) })),
   S(new RegExp(`^${WHO} shuffles? (?:their|your) library$`, 'i'), m => ({ on: ['shuffle'], who: who(m[1]) })),
   S(/^(.+?) transforms into ~$|^(.+?) transforms$/i, m => ({ on: ['transforms'], s: { self: true } })),
+  S(/^you unlock this door$/i, () => ({ on: ['unlock'], self: true })),
   S(/^(.+?) is turned face up$/i, m => { const s = subject(m[1]); return s && { on: ['faceUp'], s }; }),
   S(new RegExp(`^${WHO} activates? an ability(?: of (.+?))?(?: that isn't a mana ability|, if it isn't a mana ability)?$`, 'i'), m => { const s = m[2] ? subject(m[2]) : null; return m[2] && !s ? null : { on: ['activate'], who: who(m[1]), s }; }),
   S(/^(?:a creature you control|~) explores$/i, m => ({ on: ['explores'], s: subject(m[0].replace(/ explores$/i, '')) })),
@@ -632,7 +641,7 @@ function grants(s) {
   for (const q of quoted) { const ab = parseText(cap(q).replace(/\bthis (?:creature|permanent|land|artifact|token|enchantment)\b/gi, '~'), { types: ['creature'], subtypes: [] }); if (ab.some(a => a.unknown)) return null; mods.push(...ab.map(a => ({ layer: 6, add: a }))); }
   return mods.length ? mods : null;
 }
-export const keyword = k => ({ kind: 'keyword', k: k.toLowerCase(), text: cap(k) });
+export const keyword = k => ({ kind: 'keyword', k: k.toLowerCase(), text: cap(k), ...(/^bands with other /i.test(k) ? { bands: parseFilter(k.slice(17)) } : {}) });
 
 /** Things that change how something enters, or change other events (614). */
 const REPLACEMENTS = [
@@ -641,6 +650,7 @@ const REPLACEMENTS = [
   S(/^if (.+?), ~ enters tapped$/i, m => { const c = parseCond(m[1]); return c && { r: 'enters', self: true, tapped: true, onlyIf: c }; }),
   S(/^as ~ enters, you may pay (\d+) life\. if you don't, it enters tapped$/i, m => ({ r: 'enters', self: true, tapped: true, payLife: +m[1] })),
   S(/^~ enters with (x|\w+) (?:additional )?(\S+) counters? on it(?: for each (.+)| if (.+))?$/i, m => { let a = amount(m[1]); if (a == null) return null; if (m[3]) { const n = forEach(m[3]); if (!n) return null; a = { times: a, of: n }; } const c = m[4] ? parseCond(m[4]) : null; if (m[4] && !c) return null; return { r: 'enters', self: true, counters: { kind: m[2].toLowerCase(), amount: a }, onlyIf: c }; }),
+  S(/^~ escapes with (\w+) (\S+) counters? on it$/i, m => ({ r: 'enters', self: true, counters: { kind: m[2].toLowerCase(), amount: toNumber(m[1]) }, onlyIf: { c: 'escaped' } })),
   S(/^~ enters with a number of (\S+) counters on it equal to (.+)$/i, m => { const a = bigAmount(m[2]); return a != null && { r: 'enters', self: true, counters: { kind: m[1].toLowerCase(), amount: a } }; }),
   S(/^(each .+?|.+?) enters? with an additional (\S+) counter on (?:it|them)(?: for each (.+))?$/i, m => { const f = parseFilter(m[1]); if (!f) return null; let a = 1; if (m[3]) { a = forEach(m[3]); if (!a) return null; } return { r: 'enters', filter: f, counters: { kind: m[2].toLowerCase(), amount: a } }; }),
   S(/^(.+?) enter(?:s)? tapped$/i, m => { const f = parseFilter(m[1]); return f && { r: 'enters', filter: f, tapped: true }; }),
@@ -721,7 +731,7 @@ const PLAYER_RULES = [
 function spellPhrase(s) { const m = s.match(/^(.*?spells)( with .+)$/i); if (!m) return parseFilter(s); const a = parseFilter(m[1]), b = parseFilter('permanent' + m[2]); return a && b && { ...b, ...a, alts: a.alts }; }
 // ---------- the whole card ----------
 
-const ABILITY_WORD = /^(?:[A-Z][A-Za-z'’!?, -]{2,40}) — (?=When|Whenever|At |As |If |You |\{|[A-Z])/;
+const ABILITY_WORD = /^(?:[A-Z][A-Za-z'’!?, -]{2,40}) — (?=When|Whenever|At |As |If |You |\{|~ |[A-Z])/;
 const KW_LINE = new RegExp(`^${KW_LIST}(?:\\s*[,;]\\s*${KW_LIST})*$`, 'i');
 const ROMAN = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6 };
 
@@ -772,7 +782,7 @@ export function parseText(raw, def) {
   return out;
 }
 /** Keywords the engine knows by name but doesn't carry out yet. */
-const NOT_YET = new Set(['convoke', 'delve', 'banding', 'myriad', 'riot', 'decayed', 'improvise', 'affinity', 'sunburst', 'provoke', 'exploit', 'soulbond', 'ascend', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'landwalk', 'partner']);
+const NOT_YET = new Set(['convoke', 'delve', 'myriad', 'riot', 'decayed', 'improvise', 'affinity', 'sunburst', 'provoke', 'exploit', 'soulbond', 'ascend', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'landwalk', 'partner']);
 function addKeyword(k, out, def) {
   k = k.trim(); out.push(NOT_YET.has(k.toLowerCase()) ? { ...keyword(k), unknown: true } : keyword(k));
   for (const [re, fn] of EXPAND) { const m = k.match(re); if (m) for (const l of fn(m).split(/\n(?!•)/)) { const a = ability(l, def, false); if (a) out.push(...[a].flat().map(x => ({ ...x, text: k, from: k.toLowerCase() }))); else out.push({ kind: 'static', text: k, unknown: true }); } }
@@ -794,7 +804,18 @@ function oddKeyword(line, def) {
   if ((m = line0.match(/^echo(?: |—)(.+)$/i))) { const c = parseCost(m[1]); return [{ kind: 'triggered', trig: { on: ['step'], step: 'upkeep', whose: 'you' }, cond: { c: 'echoDue' }, effect: { targets: [], steps: [{ do: 'mark', mark: 'echo' }, { do: 'special', fn: 'unlessPay', cost: c, steps: [{ do: 'sacrificeIt', what: { ref: 'self' } }], text: `Pay the echo cost ${m[1]}` }] }, effectText: line, text: line, unknown: !c }]; }
   if ((m = line0.match(/^(?:(basic land|plains|island|swamp|mountain|forest|[A-Z][a-z]+))cycling ((?:\{[^}]+\})+)$/i))) return [{ kind: 'activated', zone: 'hand', cycling: true, cost: { mana: m[2], discardSelf: true }, text: line, effect: { targets: [], steps: [{ do: 'search', filter: parseFilter((/basic/i.test(m[1]) ? 'basic land' : cap(m[1].toLowerCase())) + ' card'), amount: 1, to: 'hand', reveal: true }] } }];
   if ((m = line0.match(/^crew (\d+)$/i))) return [{ kind: 'activated', crew: +m[1], cost: { crew: +m[1] }, text: line, effect: { targets: [], steps: [{ do: 'become', what: { ref: 'self' }, addTypes: ['creature'], keepColor: true, eot: true }] } }];
-  if ((m = line0.match(/^morph(?: |—)((?:\{[^}]+\})+)$/i))) return [{ kind: 'morph', cost: m[1], text: line, unknown: true }];
+  if ((m = line0.match(/^(morph|megamorph|disguise)(?: |—)(.+)$/i))) { const c = parseCost(m[2]); return [{ kind: 'morph', how: m[1].toLowerCase(), cost: c, text: line, unknown: !c }]; }
+  if ((m = line0.match(/^(disturb|escape|unearth|embalm|eternalize|encore|foretell|plot)(?: |—)(.+)$/i))) {
+    const how = m[1].toLowerCase(), c = parseCost(m[2]), act = (steps, own) => [{ kind: 'activated', zone: 'graveyard', sorcery: true, how, cost: c && { ...c, ...own }, text: line, effectText: line, unknown: !c, effect: { targets: [], steps } }];
+    if (how === 'disturb' || how === 'escape') return [{ kind: 'altcost', name: how, label: how, from: 'graveyard', flag: how === 'escape' ? 'escaped' : undefined, back: how === 'disturb', cost: c, text: line, unknown: !c }];
+    if (how === 'foretell') return [{ kind: 'altcost', name: how, label: 'foretold', from: 'exile', needs: 'foretold', cost: c, text: line, unknown: !c }];
+    if (how === 'plot') return [{ kind: 'altcost', name: how, label: 'plotted', from: 'exile', needs: 'plotted', sorcery: true, cost: {}, plot: c, text: line, unknown: !c }];
+    if (how === 'unearth') return act([{ do: 'special', fn: 'unearth' }]);
+    return act([{ do: 'special', fn: how === 'encore' ? 'encore' : 'embalm', how }], { exileSelfGrave: true });
+  }
+  if (/^(?:fuse|aftermath)$/i.test(line0)) return [{ kind: line0.toLowerCase(), text: line }];
+  if ((m = line0.match(/^bands with other (.+)$/i))) { const f = parseFilter(m[1]); return f ? [keyword(line0)] : null; }
+  if ((m = line0.match(/^as ~ is turned face up, put (\w+) (\S+) counters? on it$/i)) && toNumber(m[1]) != null) return [{ kind: 'turnUp', counters: { kind: m[2].toLowerCase(), n: toNumber(m[1]) }, text: line }];
   if ((m = line0.match(/^as an additional cost to cast (?:this spell|~), (.+)$/i))) { const c = parseCost(cap(m[1])); return [{ kind: 'addcost', cost: c, text: line, unknown: !c }]; }
   if ((m = line0.match(/^protection from (.+)$/i))) { const f = parseFilter(m[1].replace(/s$/, '')); return f || /^everything$/i.test(m[1]) ? [{ ...keyword(line0), prot: f || 'everything' }] : null; }
   if (/^changeling$/i.test(line0)) return [keyword(line0)];
@@ -831,7 +852,9 @@ function ability(line, def, isSpell) {
     if ((q = rest.match(/ Activate only (as a sorcery|during your turn|once each turn|as a sorcery and only once each turn|during your upkeep)\.$/i))) { rest = rest.slice(0, q.index); sorcery = /sorcery/i.test(q[1]); once = /once/i.test(q[1]); if (/your turn/i.test(q[1])) cond = { c: 'yourTurn' }; if (/upkeep/i.test(q[1])) cond = { c: 'step', step: 'upkeep' }; }
     let instantOnly = false; if ((q = rest.match(/ Activate only as an instant\.$/i))) { instantOnly = true; rest = rest.slice(0, q.index); }
     if ((q = rest.match(/ Activate only if (.+?)\.$/i))) { cond = parseCond(q[1]); if (!cond) return { kind: 'activated', cost, effect: null, effectText: rest, text: line, unknown: true }; rest = rest.slice(0, q.index); }
-    const e = parseEffect(cap(rest));
+    const strings = rest.match(/ ((?:Spend this mana only|This mana can't be spent|If that mana is spent) .+)$/), only = strings && spendRule(strings[1]); if (only) rest = rest.slice(0, strings.index);
+    const e = parseEffect(cap(rest)); if (only && e) for (const s of e.steps) if (s.do === 'mana') s.only = only;
+    if (only) rest += strings[0];
     const a = { kind: 'activated', cost, effect: e, effectText: rest, text: line, sorcery, once, instantOnly, cond, unknown: !cost || !e, zone: cost?.discardSelf ? 'hand' : cost?.exileSelfGrave || /^return ~ from your graveyard/i.test(rest) ? 'graveyard' : undefined };
     if (cost?.discardSelf) a.cycling = /^draw a card\.?$/i.test(rest);
     if (cost && ('loyalty' in cost || 'loyaltyX' in cost)) { a.loyalty = true; a.sorcery = true; }
@@ -846,6 +869,15 @@ function ability(line, def, isSpell) {
     const st = staticText(bare); if (st) return st.map(s => ({ kind: 'static', ...s, text: line }));
   }
   return null;
+}
+/** What mana may be spent on (106.6). Null when the sentence isn't understood. */
+function spendRule(s) {
+  let m; const spell = t => { const f = parseFilter(t) || spellPhrase(t); return f?.spell ? f : null; };
+  if ((m = s.match(/^This mana can't be spent to cast (.+)\.$/i))) { const f = spell(m[1]); return f && { cant: f }; }
+  if ((m = s.match(/^If that mana is spent on (.+), that spell can't be countered\.$/i))) { const f = spell(m[1]); return f && { bonus: f, noCounter: true }; }
+  if (!(m = s.match(/^Spend this mana only to (?:cast (.+?))??(?:(?:^| or | )(?:to )?activate (?:an ability|abilities)(?: of (.+?))?)?(, and that spell can't be countered)?\.$/i)) || !m[1] && !/activate/i.test(s)) return null;
+  const f = m[1] ? spell(m[1]) : null, of = m[2] ? parseFilter(m[2]) : null; if (m[1] && !f || m[2] && !of) return null;
+  return { spell: f, ability: /activate/i.test(s) ? of || 'any' : null, noCounter: !!m[3] };
 }
 function staticText(s) {
   let cond = null, m;
@@ -880,11 +912,31 @@ export function makeDefs(card) {
       const def = { name: f.n, cost: f.c, colors: f.k ? [...f.k] : costColors(f.c), ...tl, text: f.x, power: stat(pw), toughness: stat(to), star: /[*]/.test(f.p), loyalty: /loyalty/.test(f.p) ? stat(f.p.slice(8)) : undefined, defense: /defense/.test(f.p) ? stat(f.p.slice(8)) : undefined, face: i, layout: card.l, card, identity: card.i };
       def.abilities = parseText(def.text, def);
       if (def.abilities.some(a => a.kind === 'keyword' && a.k === 'devoid')) def.colors = [];
+      if (def.subtypes.includes('Room')) for (const a of def.abilities) if (a.trig?.on?.includes('unlock')) a.trig = { ...a.trig, door: i };
       return def;
     });
     cache.set(card, d);
   }
   return d;
+}
+const joined = (list, extra) => { const all = k => [...new Set(list.flatMap(d => d[k]))]; return { ...list[0], name: list.map(d => d.name).join(' // '), names: list.map(d => d.name), cost: list.map(d => d.cost).join(''), text: list.map(d => d.text).join('\n'), colors: all('colors'), supertypes: all('supertypes'), types: all('types'), subtypes: all('subtypes'), abilities: list.flatMap(d => d.abilities), ...extra }; };
+const halves = new WeakMap(), kept = (defs, k, make) => { let m = halves.get(defs[0]); if (!m) halves.set(defs[0], m = {}); return m[k] ||= make(); };
+/** Everywhere but on the stack a split card has both halves' characteristics together (709.4). */
+export const offDef = o => o.defs?.[0]?.layout === 'split' && !['stack', 'battlefield'].includes(o.zone) ? kept(o.defs, 'whole', () => joined(o.defs)) : o.def;
+/** A Room on the battlefield has only what's behind its unlocked doors (709.5). */
+export const roomDef = (defs, doors) => kept(defs, 'room' + doors.map(Number).join(''), () => { const open = defs.filter((_, i) => doors[i]); return open.length ? joined(open) : { ...defs[0], name: '', names: [], cost: '', colors: [], text: '', abilities: [] }; });
+/** Both halves cast as one spell (702.102): the left one's instructions first. */
+export const fuseDef = defs => kept(defs, 'fused', () => {
+  const [a, b] = defs.map(d => d.abilities.find(x => x.kind === 'spell')), ok = a?.effect && b?.effect && !a.effect.modes && !b.effect.modes, text = `${a?.text}\n${b?.text}`;
+  return joined(defs, { layout: 'fused', abilities: [...defs.flatMap(d => d.abilities.filter(x => x.kind !== 'spell' && x.kind !== 'fuse')), { kind: 'spell', text, effectText: text, effect: ok ? { targets: [...a.effect.targets, ...b.effect.targets], steps: [...a.effect.steps, ...shift(b.effect.steps, a.effect.targets.length)] } : null, unknown: !ok }] });
+});
+/** Same step, but its target numbers moved up by k (used when several modes or halves are joined). */
+export function shift(v, k) {
+  if (Array.isArray(v)) return v.map(x => shift(x, k));
+  if (!v || typeof v !== 'object') return v;
+  const r = {}; for (const key in v) r[key] = key === 'token' ? v[key] : shift(v[key], k);
+  if (v.ref === 'target' || v.do === 'damageDivided') r.i = v.i + k;
+  return r;
 }
 /** Lines of a definition the engine can't carry out by itself. */
 export const byHand = def => def.abilities.filter(a => a.unknown).map(a => a.text);
