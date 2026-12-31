@@ -1,0 +1,18 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Simulator A: grouped stack</title><link rel="stylesheet" href="sim.css"><style>
+.board{position:absolute;left:0;top:0;width:960px;height:836px}.board>.row .c{width:88px}.me{position:absolute;top:352px;left:0;right:0}
+aside{position:absolute;right:0;top:0;width:480px;height:836px;background:#f3f0e4;color:#1d2320;padding:20px 22px;display:flex;flex-direction:column;gap:12px}
+aside h1{font-size:34px}.sub{color:#5a6260;margin-top:-6px}
+.g{background:#fff;border-radius:9px;padding:12px;display:grid;grid-template-columns:64px 1fr auto;gap:4px 12px;box-shadow:0 0 0 1px #d9d5c4}.g.now{box-shadow:0 0 0 3px #f0512d}
+.g .a{width:64px;height:58px;grid-row:span 2}.g b{font-size:19px;line-height:1.1}.g p{font-size:16px;color:#3a4240}.x{font:700 30px/1 Grenze;color:#c23a19}.g .why{grid-column:1/-1;display:flex;gap:8px;flex-wrap:wrap;margin-top:6px}.chip{background:#ece8d8;border-radius:5px;padding:3px 9px;font-size:15px;font-weight:500}.chip.d{background:#dcefd9}
+.then{display:flex;align-items:center;gap:10px;color:#5a6260;font-weight:700}.then:before,.then:after{content:"";height:2px;background:#d3ceb9;flex:1}
+.sum{margin-top:auto;background:#1c4a53;color:#eaf5f3;border-radius:9px;padding:14px}.sum h3{font-size:22px;margin-bottom:8px}.sum table{width:100%;border-spacing:0 3px}.sum td:last-child{text-align:right;font-weight:800}
+</style><body><div class="board"><div class="plate"><span class="n">20</span>Ben<span>Library 47, hand 7</span></div><div class="row" style="margin-top:18px"><i data-c="Impact Tremors"></i><i data-c="Mountain"></i></div><div class="row" style="margin-top:14px"><i data-c="Krenko, Mob Boss" data-pt="3/3"></i><i data-c="Goblin Guide" data-pt="2/2"></i></div>
+<div class="me"><div class="plate"><span class="n">20</span>You<span>Library 44, graveyard 0</span></div><div class="row" style="margin-top:38px"><i data-c="Soul Warden" data-pt="1/1"></i><i data-c="Soul's Attendant" data-pt="1/1"></i><i data-c="Ajani's Pridemate" data-pt="2/2"></i><i data-c="Archangel of Thune" data-pt="3/4"></i><i data-c="Healer's Hawk" data-pt="1/1"></i></div><div class="row" style="margin-top:24px"><i data-c="Plains"></i></div></div></div>
+<aside><h1>Healer's Hawk entered</h1><p class="sub">6 triggers in all, shown as 3 kinds</p>
+<div class="g now"><i data-a="Soul Warden"></i><b>Gain 1 life</b><span class="x">×2</span><p>On the stack now</p><div class="why"><span class="chip">Soul Warden</span><span class="chip">Soul's Attendant (may)</span></div></div>
+<div class="then">each of those 2 then sets off</div>
+<div class="g"><i data-a="Archangel of Thune"></i><b>+1/+1 counter on each of your 5 creatures</b><span class="x">×2</span><p>Archangel of Thune</p><div class="why"><span class="chip d">10 counters in all</span></div></div>
+<div class="g"><i data-a="Ajani's Pridemate"></i><b>+1/+1 counter on itself</b><span class="x">×2</span><p>Ajani's Pridemate</p><div class="why"><span class="chip d">2 counters in all</span></div></div>
+<div class="sum"><h3>If nobody responds</h3><table><tr><td>You<td>20 → 22 life<tr><td>Ajani's Pridemate<td>2/2 → 6/6<tr><td>Archangel of Thune<td>3/4 → 5/6<tr><td>Warden, Attendant, Hawk<td>1/1 → 3/3</table></div></aside>
+<div class="bar"><p>Two triggers on the stack. Respond, or let them happen?</p><span class="bt l">One by one</span><span class="bt l">This kind (2)</span><span class="bt">All 6</span></div>
+<script src="ids.js"></script><script src="common.js"></script>
