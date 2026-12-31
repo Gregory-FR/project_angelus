@@ -548,3 +548,6 @@ test('702.108a, 702.83a: granted prowess and exalted work like printed ones, eac
   const t = table([{ field: ['Bria, Riptide Rogue', 'Craw Wurm', 'Mountain'], hand: ['Shock'] }, {}]); t.cast('Shock', 'p1'); flow(t); is(t.pt('Craw Wurm'), '7/5'); is(t.pt('Bria, Riptide Rogue'), '4/4');
   const u = table([{ field: ["First Sliver's Chosen", 'Muscle Sliver'] }, {}]); u.attack({ 'Muscle Sliver': 'p1' }); flow(u); is(u.pt('Muscle Sliver'), '4/4');
 });
+test('613: an ability whose condition asks for its own power gets an answer (Karsus Depthguard)', () => {
+  const t = table([{ field: ['Karsus Depthguard', 'Glorious Anthem'] }, {}]); is(t.ch('Karsus Depthguard').power > 0, true);
+});

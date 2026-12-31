@@ -16,9 +16,9 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 
 ## Progress
 
-- **Rules:** 107 tests. 111 of a list of 128 famously awkward cards run by themselves (Animate Dead with Worldgorger Dragon, Chains of Mephistopheles, Teferi's Protection, Living End, Panglacial Wurm and so on).
-- **All cards:** about 43% need no hand at all. The rest say so and give you a "by hand" step.
-- **Not built yet, and the card says so:** banding, morph and other face-down casting, controlling another player's turn, cards from outside the game.
-- **Random games:** `node tools/fuzz.mjs 60 1 --hard list.txt` plays games full of awkward cards and checks that no card is lost.
-- **Real browser:** `python3 tools/build.py && node tools/shoot.cjs tests/table.scene.cjs /tmp/shots` drags cards, opens menus and answers boxes with a real pointer (15 checks).
-- **Next:** a smarter automatic player, then recognising triggers in videos.
+- **Rules:** 401 tests, among them more than 120 positions taken from the Comprehensive Rules and official rulings (`tests/audit.test.mjs`) and the settled arguments and traps of the guide (`tests/guide.test.mjs`).
+- **All cards:** about 53% need no hand at all, 70% of all abilities. The rest say so and give you a "by hand" step. `node tools/popular.mjs` lists what the most played cards still miss.
+- **Now also:** face-down cards (morph, disguise, manifest, cloak), banding, split cards and Rooms, mana with strings attached, controlling another player's turn, convoke, delve, improvise.
+- **The computer player thinks:** it won about 9 out of 10 games against the old one (`node tools/arena.mjs 100`), in well under a millisecond per decision. It only uses what that player may know.
+- **Random games:** `node tools/fuzz.mjs 60 1` plays games and checks that no card is lost. `--any` uses any cards, `--smart` the thinking player, `--hard list.txt` a list of awkward ones.
+- **Real browser:** `python3 tools/build.py && node tools/shoot.cjs tests/table.scene.cjs /tmp/shots`, and the same with `look` and `facedown`: real clicks, drags and keys. `gallery` only takes pictures.

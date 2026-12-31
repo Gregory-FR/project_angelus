@@ -50,7 +50,7 @@ export class Game {
 
   // ---------- small helpers ----------
   dirty() { this.rev++; this._cache = null; }
-  field() { if (!this._cache) { this._cache = computeField(this); this._field = this._cache; } return this._cache; }
+  field() { if (this._computing) return this._field; if (!this._cache) { this._computing = true; try { this._cache = computeField(this); } finally { this._computing = false; } this._field = this._cache; } return this._cache; } // questions asked while computing see the work so far
   obj(id) { return this.s.objs[id]; }
   player(i) { return this.s.players[i]; }
   /** Current characteristics; last known ones if it has left. */
