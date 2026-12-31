@@ -25,6 +25,7 @@ export function randomAnswer(g, rand = Math.random, wild = false) {
       if (q.what === 'may') return { pick: [q.options[rand() < 0.85 ? 0 : 1].key] };
       let list = shuffled(q.options); const n = q.min + Math.floor(rand() * (q.max - q.min + 1));
       if (q.what === 'target' && !wild) { const mine = o => (o.player ?? g.ch(o.id)?.controller) === q.player; const good = /hexproof|\+\d\/\+\d|\+1\/\+1|untap/i.test(g.obj(q.source)?.ability?.text || g.obj(q.source)?.def?.text || ''); list.sort((a, b) => (mine(a) === good ? 0 : 1) - (mine(b) === good ? 0 : 1)); }
+      if (q.apart) { const l = [...g.byOwner(list.map(o => o.key)).values()].map(x => x[0]); return { pick: l.slice(0, Math.max(n, q.min)) }; }
       const k = list.slice(0, q.what === 'search' ? 1 : Math.max(n, q.min)).map(o => o.key); return { pick: q.check?.(k) ? q.options.map(o => o.key).slice(0, q.max) : k };
     }
     case 'name': return { name: q.suggest.length ? pick(q.suggest) : 'Island' };

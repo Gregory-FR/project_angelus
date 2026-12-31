@@ -54,7 +54,7 @@ export const combatMethods = {
       this.log(`${this.player(me).name} doesn't pay {${tax}}, so that attack isn't made.`);
     }
     const bands = yield* this.chooseBands(me, at);
-    s.combat.declared = true;
+    s.combat.declared = true; { const who = [...new Set(at.map(x => x[1]).filter(isPlayer).map(num))]; s.combat.hit = { by: me, who }; const d = s.did[me] ||= {}; d.hit = [...new Set([...(d.hit || []), ...who])]; }
     for (const [id, d] of at) this.obj(id).attacking = d; bands.forEach((l, k) => l.forEach(id => { this.obj(id).band = k + 1; })); this.dirty();
     this.tapAll(at.filter(([id]) => !this.has(id, 'vigilance')).map(x => x[0]));
     this.log(`${this.player(me).name} attacks: ${at.map(([id, d]) => `${this.name(id)} → ${this.name(d)}`).join(', ')}.${bands.map(l => ` ${l.map(i => this.name(i)).join(' and ')} attack as a band.`).join('')}`, { player: me });

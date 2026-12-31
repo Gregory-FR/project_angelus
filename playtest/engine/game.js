@@ -4,6 +4,7 @@ import { matches, parseFilter } from './filter.js';
 import { offDef, makeDefs, manaValue, symbols, tokenDef, parseText, cap } from './oracle.js';
 import { computeField, offField } from './layers.js';
 import { readCost, payFrom, plan, showCost } from './mana.js';
+import { manySteps } from './many.js';
 import { moreSteps } from './moresteps.js';
 import { effectMethods } from './effects.js';
 import { castMethods } from './cast.js';
@@ -283,7 +284,7 @@ export class Game {
   /** Every ability that sets a rule for players: on the battlefield and from emblems. Gives [characteristics, ability]. */
   *ruleAbilities(q) {
     for (const c of this.field().values()) for (const a of c.abilities) if (a.kind === 'playerRule' && a.q === q && (!a.cond || this.cond(a.cond, { you: c.controller, self: c.id }))) yield [c, a];
-    for (const id of this.s.zones.command) { const o = this.obj(id); if (o.emblem) for (const a of o.def.abilities) if (a.kind === 'playerRule' && a.q === q) yield [{ id, name: o.def.name, controller: o.controller }, a]; }
+    for (const id of this.s.zones.command) { const o = this.obj(id); if (o.emblem) for (const a of o.def.abilities) if (a.kind === 'playerRule' && a.q === q) yield [{ id, name: o.def.name, controller: o.controller }, a]; if (o.commander) for (const a of o.def.abilities) if (a.kind === 'playerRule' && a.q === q && a.cond?.c === 'eminence') yield [this.ch(id), a]; }
     for (const r of this.s.rulesFor) if (r.q === q) yield [{ id: r.source, name: r.name, controller: r.you }, r];
   }
   playerRule(q, who) {
@@ -463,7 +464,7 @@ export class Game {
   num(a, ctx = {}) {
     if (typeof a === 'number') return a; if (a == null) return 0;
     const field = ctx.field || this.field();
-    const more = this.moreNum(a, ctx, field); if (more != null) return more;
+    const more = this.moreNum(a, ctx, field) ?? this.manyNum(a, ctx); if (more != null) return more;
     if (a.x) return ctx.x ?? this.obj(ctx.self)?.x ?? 0;
     if (a.event) return ctx.n ?? 0;
     if (a.times !== undefined) return a.times * this.num(a.of, ctx);
@@ -516,10 +517,12 @@ export class Game {
       case 'it': { const v = this.chNow(ctx.it?.[0]); return !!v && matches(c.filter, v, { you: ctx.you, self: ctx.self }); }
       case 'attached': { const v = field.get(self?.attachedTo); return !!v && matches(c.filter, v, { you: ctx.you, self: ctx.self }); }
       case 'monarch': return this.s.monarch === ctx.you;
+      case 'noMonarch': return this.s.monarch == null;
+      case 'eminence': return ['command', 'battlefield'].includes(self?.zone);
       case 'noCounter': return !!self && !(self.counters[c.kind] > 0);
     }
     return this.moreCond(c, ctx, field);
   }
 }
-Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, moreSteps, specialMethods, faceDownMethods);
+Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, moreSteps, manySteps, specialMethods, faceDownMethods);
 export { readCost, payFrom, plan, showCost, tokenDef, parseText, parseFilter, cap, matches };

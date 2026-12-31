@@ -452,16 +452,17 @@ export const castMethods = {
   targetsExist(p, effect, o) {
     if (effect.modes) return effect.modes.filter(m => this.targetsExist(p, m, o)).length >= effect.choose[0];
     const used = [];
-    return effect.targets.every((t, i) => { const c = this.candidates(p, t, o).filter(k => !(i && t.filter?.other && used.length === 1 && used[0] === k)); const min = t.min === 'x' ? 0 : t.min; if (min === 1 && c.length === 1) used.push(c[0]); return c.length >= min; });
+    return effect.targets.every((t, i) => { const c = this.candidates(p, t, o).filter(k => !(i && t.filter?.other && used.length === 1 && used[0] === k)); const min = t.min === 'x' ? 0 : t.min === 'each' ? 1 : t.min; if (min === 1 && c.length === 1) used.push(c[0]); return c.length >= min; });
   },
   *pickTargets(p, effect, o, { must, cancel } = {}) {
     const targets = []; let division = null;
     for (let i = 0; i < effect.targets.length; i++) {
-      const t = effect.targets[i], x = o.x ?? o.ctx?.x ?? 0, min = t.min === 'x' ? x : t.min, max = t.max === 'x' ? x : t.max;
+      const t = effect.targets[i], x = o.x ?? o.ctx?.x ?? 0; let min = t.min === 'x' ? x : t.min, max = t.max === 'x' ? x : t.max, check;
       let c = this.candidates(p, t, o); if (i && (t.filter?.other || t.other)) c = c.filter(k => !targets.flat().includes(k));
+      if (t.apart) { const all = this.byOwner(c); if (min === 'each') min = Math.max(1, all.size); max = Math.min(max, all.size); check = ks => { const n = this.byOwner(ks.map(k => isPlayer(k) ? k : +k)); return [...n.values()].some(l => l.length > 1) ? 'Each of them belongs to a different player.' : null; }; }
       if (c.length < min) return null;
       if (!c.length || !max) { targets.push([]); continue; }
-      const r = yield* this.choose(p, 'target', `${o.name || o.def?.name || this.name(o.id)}: choose ${t.text}`, c.map(k => this.opt(k)), { min, max: Math.min(max, t.divide ? (typeof t.divide === 'number' ? t.divide : x) : max), cancel, always: !must && cancel, source: o.id, effect, sofar: [...targets] });
+      const r = yield* this.choose(p, 'target', `${o.name || o.def?.name || this.name(o.id)}: choose ${t.text}`, c.map(k => this.opt(k)), { min, max: Math.min(max, t.divide ? (typeof t.divide === 'number' ? t.divide : x) : max), cancel, always: !must && cancel, source: o.id, effect, sofar: [...targets], check, apart: t.apart });
       if (!r) return false;
       targets.push(r);
       if (t.divide) {

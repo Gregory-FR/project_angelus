@@ -21,7 +21,7 @@ export const triggerMethods = {
     if (before) for (const c of before.values()) if (!now.has(c.id)) sources.push({ c, now: false, before: true });
     // abilities that work from elsewhere
     for (const p of this.s.players) for (const id of [...p.graveyard, ...p.hand]) { const o = this.obj(id); if (o?.def.abilities.some(a => a.kind === 'triggered' && (a.zone === o.zone || a.trig?.on?.includes('toGraveyard') && a.trig.self || a.trig?.on?.includes('discard') && a.trig.self))) sources.push({ c: this.ch(id), now: true, before: false, away: o.zone }); }
-    for (const id of this.s.zones.command) { const o = this.obj(id); if (o.emblem) sources.push({ c: this.ch(id), now: true, before: true }); }
+    for (const id of this.s.zones.command) { const o = this.obj(id); if (o.emblem) sources.push({ c: this.ch(id), now: true, before: true }); else if (o.commander && o.def.abilities.some(a => a.eminence)) sources.push({ c: this.ch(id), now: true, before: true, away: 'command' }); }
     for (const id of this.s.zones.stack) { const o = this.obj(id); if (o.kind === 'card') sources.push({ c: this.ch(id), now: true, away: 'stack' }); }
     for (const e of events) for (const src of sources) {
       const old = LOOK_BACK.has(e.type);
@@ -29,7 +29,7 @@ export const triggerMethods = {
       const c = old && before?.get(src.c.id) || src.c;
       for (const a of c.abilities) {
         if (a.kind !== 'triggered' || !a.trig) continue;
-        if (src.away ? !(a.zone === src.away || a.trig.self && ['toGraveyard', 'discard'].some(t => a.trig.on?.includes(t))) : a.zone) continue;
+        if (src.away ? !(a.zone === src.away || a.eminence && src.away === 'command' || a.trig.self && ['toGraveyard', 'discard'].some(t => a.trig.on?.includes(t))) : a.zone) continue;
         for (const t of a.trig.any || [a.trig]) {
           const hit = this.triggerHit(t, e, c, before); if (!hit) continue;
           if (t.batch || t.s?.batch && !(hit.isSelf && !t.s.filter)) { const k = `${c.id}/${a.text}/${e.type}/${hit.perPlayer ?? ''}`; if (batchSeen.has(k)) { const p = this.s.pend.findLast(x => x.source === c.id && x.ability === a); if (p) { p.ctx.it = [...new Set([...p.ctx.it, ...hit.it])]; if (e.amount) p.ctx.n += e.amount; } continue; } batchSeen.add(k); }
@@ -156,6 +156,7 @@ export const triggerMethods = {
       const w = t.whose === 'attachedController' ? this.ch(this.obj(c.id).attachedTo)?.controller === active : who(t.whose, active, c.controller);
       if (w) this.addTrigger(a, c, { that: active, it: [], cause: label }, null);
     }
+    for (const id of s.zones.command) { const o = this.obj(id); if (o.commander) for (const a of o.def.abilities) if (a.eminence && a.trig?.step === step && who(a.trig.whose, active, o.owner)) this.addTrigger(a, this.ch(id), { that: active, it: [], cause: label }, null); }
     for (const p of s.players) for (const id of p.graveyard) { const o = this.obj(id); for (const a of o.def.abilities) if (a.kind === 'triggered' && a.zone === 'graveyard' && a.trig?.step === step && who(a.trig.whose, active, p.i)) this.addTrigger(a, this.ch(id), { that: active, it: [], cause: label }, null); }
     if (step === 'end' && s.monarch === active) s.pend.push({ controller: active, source: null, name: 'The monarch', ability: { text: 'At the beginning of your end step, draw a card.', effect: { targets: [], steps: [{ do: 'draw', who: { ref: 'you' }, amount: 1 }] } }, ctx: { you: active, it: [] }, cause: label });
     if (step === 'upkeep') for (const id of s.zones.exile) { const o = this.obj(id); if (o.suspended && o.owner === active && o.counters.time > 0) s.pend.push({ controller: active, source: id, name: o.def.name, ch: this.ch(id), ability: { text: 'At the beginning of your upkeep, remove a time counter. When the last is removed, cast it without paying its mana cost.', effect: { targets: [], steps: [{ do: 'special', fn: 'suspendTick' }] } }, ctx: { you: active, self: id, it: [], map: {} }, cause: label }); }

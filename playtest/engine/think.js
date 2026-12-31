@@ -105,7 +105,8 @@ export class Mind {
       case 'may': { const v = this.may(st, ctx); return you === ctx.eye ? Math.max(0, v) : Math.min(0, v); }
       case 'mayPay': { const v = this.may(st, ctx); return .6 * (you === ctx.eye ? Math.max(0, v) : Math.min(0, v)); }
       case 'mana': case 'shuffle': case 'mark': return 0;
-      case 'special': if (st.fn === 'phaseOut') return -each(on(), c => (c.controller === you ? .2 : .3) * this.worth(c)); if (st.fn === 'unlessPay') return .5 * this.score(st.steps, ctx); if (st.fn === 'drain') { const o = g.obj(ctx.targets?.[0]?.[0]); return o ? this.threat(o, ctx) + 1 : 0; } if (st.fn === 'gainAbility') return each(on(), () => .5); if (st.fn === 'therapy') return 2; if (st.fn === 'returnLinked') return (g.s.linked[ctx.self] || []).length ? 2 : 0; if (st.fn === 'twinflame') return sum((ctx.targets?.[0] || []).map(k => side(you) * .5 * this.worth(g.ch(k)))); return .5 * side(you);
+      case 'special': if (st.fn === 'either') return this.score(g.cond(st.cond, ctx) ? st.yes : st.no, ctx); if (st.fn === 'ifVoted') return g.voted(st, ctx.votes) ? this.score(st.steps, ctx) : 0; if (st.fn === 'repeat') return ctx.votes ? n(st.n) * this.score(st.steps, ctx) : g.alive().length / 2 * this.score(st.steps, ctx); if (st.fn === 'eachOther') return sum(g.opponents(you).map(p => this.score(st.steps, { ...ctx, that: p }))); if (st.fn === 'offer') return this.score(st.then, ctx) * g.playersOf(st.who, ctx).length / 2; if (st.fn === 'attackToken') return side(you) * .9 * st.n * this.worth({ ...this.asIf(st.token.def, you, 0), token: true });
+        if (st.fn === 'phaseOut') return -each(on(), c => (c.controller === you ? .2 : .3) * this.worth(c)); if (st.fn === 'unlessPay') return .5 * this.score(st.steps, ctx); if (st.fn === 'drain') { const o = g.obj(ctx.targets?.[0]?.[0]); return o ? this.threat(o, ctx) + 1 : 0; } if (st.fn === 'gainAbility') return each(on(), () => .5); if (st.fn === 'therapy') return 2; if (st.fn === 'returnLinked') return (g.s.linked[ctx.self] || []).length ? 2 : 0; if (st.fn === 'twinflame') return sum((ctx.targets?.[0] || []).map(k => side(you) * .5 * this.worth(g.ch(k)))); return .5 * side(you);
     }
     return 0;
   }
@@ -153,8 +154,9 @@ export class Mind {
     const rate = t => { const d = T.find(x => x.divide); return this.score(effect.steps, { ...ctx, targets: t, it: [...(ctx.it || [])], total: d ? typeof d.divide === 'number' ? d.divide : ctx.x : undefined, dealt: {} }); };
     const go = (i, picked) => {
       if (i === T.length) return { score: rate(picked), targets: picked };
-      const t = T[i], x = ctx.x ?? 0, min = t.min === 'x' ? x : t.min, max = Math.min(t.max === 'x' ? x : t.max, t.divide ? typeof t.divide === 'number' ? t.divide : x : 99);
+      const t = T[i], x = ctx.x ?? 0, min = t.min === 'x' ? x : t.min === 'each' ? 1 : t.min, max = Math.min(t.max === 'x' ? x : t.max, t.divide ? typeof t.divide === 'number' ? t.divide : x : 99);
       let c = g.candidates(you, t, o); if (i && (t.filter?.other || t.other)) c = c.filter(k => !picked.flat().includes(k)); c = this.thin(c, T.length > 1 ? 9 : 40);
+      if (t.apart) { const none = rate([...picked, []]), l = [...g.byOwner(c).values()].map(ks => ks.map(k => [rate([...picked, [k]]), k]).sort((a, b) => b[0] - a[0])[0]).filter(x => t.min || x[0] > none).sort((a, b) => b[0] - a[0]).slice(0, max).map(x => x[1]); return l.length < min ? null : go(i + 1, [...picked, l]); }
       if (c.length < min) return null; if (T.length > 3 && i > 1) return go(i + 1, [...picked, c.slice(0, min)]);
       let top = min === 0 ? go(i + 1, [...picked, []]) : null; const alone = [];
       for (const k of c) { const r = go(i + 1, [...picked, [k]]); if (!r) continue; alone.push([r.score, k]); if (min <= 1 && (!top || r.score > top.score + 1e-9)) top = r; }

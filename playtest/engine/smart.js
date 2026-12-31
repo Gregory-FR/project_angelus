@@ -12,7 +12,7 @@ export function smartAnswer(g) {
 const ANSWER = {
   priority: play,
   pay: (g, q) => q.auto ? { auto: true } : q.actions.some(x => x.key === 'pay') ? { do: 'pay' } : q.cancel ? { cancel: true } : { do: q.actions[0].key },
-  number: (g, q, m) => ({ n: q.what === 'x' ? Math.max(q.min, Math.min(q.max, q.max >= 99 ? g.manaSources(q.player).length : q.max)) : q.max }),
+  number: (g, q, m) => q.what === 'join' ? { n: g.s.active === q.player ? Math.max(0, q.max - 1) : 0 } : ({ n: q.what === 'x' ? Math.max(q.min, Math.min(q.max, q.max >= 99 ? g.manaSources(q.player).length : q.max)) : q.max }),
   name: (g, q) => { const mine = new Set(Object.values(g.s.objs).filter(o => o.owner === q.player).map(o => o.def?.name)); return { name: q.suggest.find(n => !mine.has(n)) || q.suggest[0] || 'Island' }; },
   byHand: () => ({ done: true }),
   split: (g, q, m) => {
@@ -68,6 +68,7 @@ function rated(g, m, acts, when) {
 }
 const size = cost => sum(symbols(cost).map(y => /^\d+$/.test(y) ? +y : /^[XYZ]$/.test(y) ? 0 : 1));
 function moment(steps) { // may this effect wait for a better moment?
+  steps = steps.flatMap(st => st.fn === 'either' ? [...st.yes, ...st.no] : ['eachOther', 'oneByOne'].includes(st.fn) ? st.steps : [st]);
   const has = (...k) => steps.some(st => k.includes(st.do) || st.steps?.some(x => k.includes(x.do))); return { boost: has('pump', 'fog', 'regenerate', 'removeFromCombat'), counter: has('counter') || steps.some(st => ['drain', 'fork'].includes(st.fn)), slow: has('draw', 'scry', 'surveil', 'search', 'token', 'gainLife', 'mill', 'untap', 'loseLife', 'discard', 'toHand'), kill: has('damage', 'damageDivided', 'destroy', 'exile', 'fight', 'exileUntil', 'toLibrary', 'control', 'tap', 'toHand', 'sacrifice') };
 }
 /** Only good in the middle of a fight. */
@@ -182,6 +183,7 @@ function choose(g, q, m) {
     case 'draw': return { pick: [(q.options.find(o => o.key === 'draw') || q.options[0]).key] };
     case 'exile': return rank(o => -like(o));
     case 'may': return yes(mayYes(g, q, m, life));
+    case 'vote': return rank(o => o.id != null ? own(o) ? -like(o) : like(o) : m.score(q.after, { ...q.ctx, eye: me, votes: { ...q.ctx.votes, [o.key]: (q.ctx.votes[o.key] || 0) + 1 } }));
   }
   return { pick: most(order(o => own(o) ? like(o) : -like(o)).slice()) };
 }
