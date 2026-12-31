@@ -146,7 +146,7 @@ def make(s, out, height=None, fps=None, test=False):
     else: g.append(f"color=c=0x0f3d47:s={W2}x{H2}:r={fps:.5g}:d={info['long']:.3f},format=yuv420p[b0]")
     n = 1 + (not info["video"] and bool(bg) and os.path.exists(bg)); last = "b0"; keep = tempfile.TemporaryDirectory(); tmp = keep.name
     for i, o in enumerate(framed):  # life totals and bars
-        a, long = o["from"], o["to"] - o["from"]; lbl = f"g{i}"; args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long:.3f}", "-i", o["pic"]]; f = f"[{n}:v]format=rgba"; n += 1; stand |= {o["stand"]} - {None} if o.get("stand") else set()
+        a, long = o["from"], o["to"] - o["from"]; lbl = f"g{i}"; args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long + .3:.3f}", "-i", o["pic"]]; f = f"[{n}:v]format=rgba"; n += 1; stand |= {o["stand"]} - {None} if o.get("stand") else set()
         if o["move"] in ("bump", "badge"): z = f"(1+{.22 if o['move'] == 'bump' else .5}*sin(PI*min(1,t/{.45 if o['move'] == 'bump' else .3})))"; f += f",scale=w='2*trunc(iw*{z}/2)':h='2*trunc(ih*{z}/2)':eval=frame"
         g.append(f + f",setpts=PTS+{a:.3f}/TB[f{i}]"); x = f"{o['x']:.1f}" + ("-w" if o["anchor"] == "right" else ""); y = f"{o['y']:.1f}" + (f"-(h-{100 * W2 / 1920:.1f})/2" if o["move"] == "bump" else "")
         if o["move"] == "fly": u = f"pow(clip((t-{a:.3f})/{long:.3f},0,1),1.5)"; x = f"{o['x']:.1f}+({o['x1'] - o['x']:.1f})*{u}-w/2"; y = f"{o['y']:.1f}+({o['y1'] - o['y']:.1f})*{u}-h/2"

@@ -200,3 +200,12 @@ test('A spell that can\'t be cast during a resolution is skipped, and the game g
   const t = table([{ field: ['Fires of Invention', ...L(6, 'Mountain'), 'Forest'], hand: ['Shock', 'Bloodbraid Elf'], library: [...Array(8).fill('Wastes')].concat('Shock') }, {}]);
   t.cast('Shock', 'p1').resolve(); t.cast('Bloodbraid Elf'); for (let k = 0; k < 60 && t.where('Bloodbraid Elf') !== 'battlefield'; k++) t.q.kind === 'priority' ? t.pass() : t.act({ pick: [t.q.options[0].key] }); is(t.where('Bloodbraid Elf'), 'battlefield'); is(t.life(1), 18);
 });
+test('Orcish Bowmasters: a Wheel is seven arrows for each opponent, and one Army', () => {
+  const t = table([{ field: L(3, 'Mountain'), hand: ['Wheel of Fortune'] }, { field: ['Orcish Bowmasters'], life: 20 }, { life: 20 }]); t.cast('Wheel of Fortune'); let guard = 0;
+  while ((t.g.s.zones.stack.length || t.q.kind !== 'priority') && guard++ < 400) t.q.kind === 'priority' ? t.pass() : t.act({ pick: t.q.what === 'orderTriggers' ? t.q.options.map(o => o.key) : [t.q.options.find(o => o.key === 'p2')?.key ?? t.q.options[0].key] });
+  assert.equal(t.life(2), 20 - 14); const army = [...t.g.field().values()].filter(c => c.subtypes.includes('Army')); assert.equal(army.length, 1); assert.deepEqual(army[0].subtypes, ['Orc', 'Army']); assert.equal(army[0].power, 14);
+});
+test('amassing Zombies on an Orc Army makes it a Zombie too (701.47a)', () => {
+  const t = table([{ field: [...L(5, 'Swamp'), 'Island'], hand: ['Orcish Bowmasters', 'Relentless Advance'] }, {}]); t.cast('Orcish Bowmasters'); while (t.g.s.zones.stack.length || t.q.kind !== 'priority') t.q.kind === 'priority' ? t.pass() : t.act({ pick: ['p1'] });
+  t.cast('Relentless Advance').resolve(); const a = [...t.g.field().values()].filter(c => c.subtypes.includes('Army')); assert.equal(a.length, 1); assert.deepEqual([a[0].subtypes.join(), a[0].power, t.life(1)], ['Orc,Army,Zombie', 4, 19]);
+});

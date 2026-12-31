@@ -1,5 +1,5 @@
 // Our own story. Wheel of Fortune into Orcish Bowmasters.
-const alive = (t, order) => order.find(p => { const q = t.g.s.players[+p.slice(1)]; return !q.lost && q.life > 0; });
+let n = 0; // the first arrow is for entering; then 21 at once. The last one put on the stack is the first to land.
 export default {
   title: 'Twenty-two arrows', file: 'bowmasters',
   players: [
@@ -12,16 +12,17 @@ export default {
     ['me', "I killed three people with one card. I was one of them."],
     ['me', "My hand is empty. Well, almost empty. I have one card left, and it is Wheel of Fortune."],
     ['me', "Everybody discards their hand and draws seven cards. I tap three Mountains. What could go wrong?", t => t.cast('Wheel of Fortune')],
-    ['me', "Ben says, before you do that. He taps two Swamps, and casts Orcish Bowmasters. It has flash.", t => { t.pass(); t.cast('Orcish Bowmasters', 1); }],
+    ['me', "Ben says, before you do that. He taps two Swamps, and casts Orcish Bowmasters. It has flash.", t => { t.pass(); t.cast('Orcish Bowmasters'); }],
     ['me', "It comes in, it shoots me for one, and he gets a little Orc army.", t => t.step('some', 2)],
     ['me', "And now my Wheel of Fortune is still on the stack. I can not take it back."],
     ['me', "Everybody draws seven.", t => t.step('some', 1)],
     ['me', "Orcish Bowmasters triggers whenever an opponent draws a card. Three opponents. Seven cards each. That is twenty one arrows."],
-    ['me', "Dee goes first. Five arrows.", t => t.step('some', 5)],
-    ['me', "Then Cal. Seven arrows.", t => t.step('some', 7)],
-    ['me', "And then he looks at me. I was on nine. He already shot me once. Eight arrows, please.", t => t.step('rest')],
-    ['me', "Ben still had one left over. And an Orc army the size of a house."],
+    ['me', "He has to pick every target right now, before the first one lands. So he counts them out, very slowly."],
+    ['me', "Five for Dee.", t => t.step('some', 5), 2.4],
+    ['me', "Seven for Cal.", t => t.step('some', 7), 3.2],
+    ['me', "And then he looks at me. I was on nine, and he already shot me once. Eight for me.", t => t.step('rest')],
+    ['me', "Ben still had one left over. And a twenty one, twenty one Orc Army."],
     ['me', "If somebody has two black mana open, do not cast the Wheel."],
   ],
-  target: (t, q) => alive(t, t.g.s.log.some(l => /^Wheel of Fortune resolves/.test(l.text)) ? ['p3', 'p2', 'p0'] : ['p0']),
+  target: (t, q) => q.what !== 'target' ? null : n++ === 0 ? 'p0' : n <= 10 ? 'p0' : n <= 17 ? 'p2' : 'p3',
 };

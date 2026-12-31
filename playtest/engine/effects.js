@@ -409,6 +409,12 @@ export const effectMethods = {
         if (st.pt) mods.push({ layer: '7b', p: st.pt[0], t: st.pt[1] });
         if (ids.length) this.addFx(you, ctx.self, ids, mods, st.eot ? 'eot' : null); return;
       }
+      case 'amass': { // (701.47) an Army grows; without one, a 0/0 arrives first
+        const mine = () => [...this.field().values()].filter(c => c.controller === you && c.types.includes('creature') && c.subtypes.includes('Army')).map(c => c.id);
+        if (!mine().length) yield* this.makeTokens(you, tokenDef({ colors: ['B'], types: ['creature'], subtypes: [st.sub, 'Army'], power: 0, toughness: 0 }), 1, {});
+        const l = mine(); if (!l.length) return; const id = l.length === 1 ? l[0] : (yield* this.choose(you, 'army', 'Which Army grows?', l.map(i => this.opt(i))))[0]; if (id === undefined) return;
+        yield* this.addCounters([{ to: id, kind: '+1/+1', n: n(st.amount) }], { by: you }); if (!this.ch(id)?.subtypes.includes(st.sub)) this.addFx(you, ctx.self, [id], [{ layer: 4, addTypes: [], addSubs: [st.sub] }], null); ctx.it = [id]; return;
+      }
       case 'counters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: n(st.amount) })), { by: you }); return;
       case 'doubleCounters': yield* this.addCounters(field().map(k => ({ to: k, kind: st.kind, n: this.obj(k).counters[st.kind] || 0 })), { by: you }); return;
       case 'removeCounters': for (const k of field()) { const c = this.obj(k).counters; c[st.kind] = st.amount === 'all' ? 0 : Math.max(0, (c[st.kind] || 0) - n(st.amount)); } this.dirty(); return;

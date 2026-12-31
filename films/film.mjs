@@ -8,7 +8,7 @@ const t = table(story.players, {}), g = t.g, frames = []; let mark = null;
 
 function snap(note = {}) {
   const cards = [];
-  for (const c of g.field().values()) { const o = g.obj(c.id); cards.push({ id: c.id, name: c.name, who: c.controller, tapped: !!o.tapped, token: !!o.token, land: c.types.includes('land'), creature: c.types.includes('creature'), pt: c.types.includes('creature') ? `${c.power}/${c.toughness}` : '', counters: { ...o.counters }, on: o.attachedTo ?? null, attacking: !!g.s.combat?.attackers?.[c.id] }); }
+  for (const c of g.field().values()) { const o = g.obj(c.id); cards.push({ id: c.id, name: c.name, who: c.controller, tapped: !!o.tapped, token: !!o.token, land: c.types.includes('land'), creature: c.types.includes('creature'), pt: c.types.includes('creature') ? `${c.power}/${c.toughness}` : '', counters: { ...o.counters }, on: o.attachedTo ?? null, attacking: o.attacking ?? null }); }
   const stack = g.s.zones.stack.map(i => { const o = g.obj(i); return { id: i, name: g.name(i), who: o.controller, card: o.kind === 'card' }; });
   return { cards, stack, life: g.s.players.map(p => p.life), graves: g.s.players.map(p => p.graveyard.map(i => ({ id: i, name: g.obj(i).def.name }))), hands: g.s.players.map(p => p.hand.length), lost: g.s.players.map(p => !!p.lost), ...note };
 }
@@ -29,11 +29,15 @@ t.step = (how, n = 999) => {
     else if (q.kind === 'choose') { const yes = q.options.find(o => o.key === 'yes' || /^yes/i.test(o.label)), want = typeof story.target === 'function' ? story.target(t, q) : story.target, aim = want && q.options.find(o => o.key === want); g.answer({ pick: aim ? [aim.key] : yes ? [yes.key] : q.options.slice(0, Math.max(q.min ?? 1, /order/i.test(q.title) ? q.options.length : 0)).map(o => o.key) }); }
     else if (q.kind === 'block') g.answer({ blocks: {} });
     else if (q.kind === 'attack') g.answer({ attacks: {} });
+    else if (q.kind === 'name') g.answer({ name: story.name || 'Black Lotus' });
     else throw new Error(`Don't know how to answer: ${q.kind} ${q.title}`);
   }
   return t;
 };
 t.endTurn = () => { const now = g.s.turn; let guard = 0; while (g.s.turn === now && guard++ < 300) { const q = g.decision; if (q.kind === 'priority') g.answer({ do: 'pass' }); else if (q.kind === 'attack') g.answer({ attacks: {} }); else if (q.kind === 'block') g.answer({ blocks: {} }); else g.answer({ pick: q.options.slice(0, q.min ?? 1).map(o => o.key) }); } return t; };
+
+/** Goes on until a player draws from an empty library, or somebody loses */
+t.untilLoss = () => { let guard = 0; while (!g.s.over && !g.s.players.some(p => p.lost) && guard++ < 300 && g.decision) { const q = g.decision; g.answer(q.kind === 'priority' ? { do: 'pass' } : q.kind === 'attack' ? { attacks: {} } : q.kind === 'block' ? { blocks: {} } : { pick: q.options.slice(0, q.min ?? 1).map(o => o.key) }); } return t; };
 
 keep({});
 story.lines.forEach((l, i) => { line = i; if (l[2]) { try { l[2](t); } catch (e) { throw new Error(`Line ${i + 1} ("${l[1].slice(0, 40)}..."): ${e.message}`); } } });
@@ -46,5 +50,5 @@ for (let i = -1; i < story.lines.length; i++) {
   let next = i + 1; while (next < story.lines.length && !story.lines[next][2]) next++; // quiet lines after it leave room
   const [a, b] = times[i], end = next < story.lines.length ? times[next][0] - .3 : times.at(-1)[1], from = a + Math.min(.45 * (b - a), 1.6), gap = Math.min(mine.length > 12 ? .9 : 1.1, Math.max(.12, (end - from - .4) / mine.length)); mine.forEach((f, k) => out.push({ t: +(from + k * gap).toFixed(2), ...f }));
 }
-writeFileSync(process.argv[4], JSON.stringify({ title: story.title, players: story.players.map(p => p.name), frames: out, log: g.s.log.map(l => l.text) }));
+writeFileSync(process.argv[4], JSON.stringify({ title: story.title, players: story.players.map(p => p.name), lines: story.lines.map((l, i) => ({ text: l[1], from: times[i][0], to: times[i][1] })), frames: out, log: g.s.log.map(l => l.text) }));
 console.log(out.length, 'moments;', t.g.s.players.map(p => `${p.name} ${p.life}`).join(', '), g.s.over?.text || '');

@@ -214,6 +214,7 @@ const CLAUSES = [
   R(/^(?:(you|target player|target opponent|each player|each opponent|that player|they|defending player) )?mills? (x|a|\w+|that many) cards?$/i, (m, p) => { const who = ref(m[1] || p.who || 'you', p), a = amount(m[2]); return who && a != null ? [{ do: 'mill', who, amount: a }] : null; }),
   R(/^(?:you )?(scry|surveil) (x|\d+)$/i, m => [{ do: m[1].toLowerCase(), amount: amount(m[2]) }]),
   R(/^(?:you )?investigate(?: (twice))?$/i, m => [{ do: 'token', amount: m[1] ? 2 : 1, token: readToken('Clue token') }]),
+  R(/^amass (Orc|Zombie|Goblin|Ooze|Sliver)e?s (x|\d+)$/i, m => [{ do: 'amass', sub: cap(m[1].toLowerCase()), amount: amount(m[2]) }]),
   R(/^proliferate$/i, () => [{ do: 'proliferate' }]),
   R(/^destroy (.+?)(\. (?:it|they) can't be regenerated)?$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? [{ do: 'destroy', what: r }] : null; }),
   R(/^exile (.+?) until ~ leaves the battlefield$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'exileUntil', what: r }]; }),
