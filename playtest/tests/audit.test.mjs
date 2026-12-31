@@ -289,3 +289,81 @@ test('702.4b, 702.15b: double strike with lifelink gains twice', () => {
 test('509.3: "whenever this blocks, it gets +N/+N" pumps the blocker, not what it blocks', () => {
   const t = table([{ field: ['Craw Wurm', 'Grizzly Bears'] }, { field: ['Guardian of the Gateless', 'Giant Badger'] }]); t.attack({ 'Craw Wurm': 'p1', 'Grizzly Bears': 'p1' }).block({ 'Guardian of the Gateless': ['Craw Wurm', 'Grizzly Bears'], 'Giant Badger': 'Grizzly Bears' }); flow(t); is(t.pt('Guardian of the Gateless'), '5/5'); is(t.pt('Giant Badger'), '4/4'); is(t.pt('Craw Wurm'), '6/4');
 });
+
+// ---------- the stack, timing, cards that fight each other ----------
+test('702.61a: split second stops spells and other abilities, but not mana abilities or triggers', () => {
+  const t = table([{ field: L(3, 'Mountain'), hand: ['Sudden Shock'] }, { field: ['Mogg Fanatic', 'Llanowar Elves', 'Island', 'Island'], hand: ['Counterspell'] }]); t.cast('Sudden Shock', 'Mogg Fanatic').pass(); yes(refused(() => t.cast('Counterspell', 'Sudden Shock'))); yes(refused(() => t.use('Mogg Fanatic', 0, 'p0'))); is(refused(() => t.use('Llanowar Elves', 0)), null); t.resolve(); is(t.where('Mogg Fanatic'), 'graveyard'); is(t.life(0), 20);
+});
+test('702.85a, 709.4b: cascade off a mana value 3 spell passes over Fire // Ice (4 together)', () => {
+  const t = table([{ field: [...L(2, 'Forest'), ...L(2, 'Island')], hand: ['Shardless Agent'], library: ['Fire // Ice', 'Shock', 'Wastes'] }, {}]); t.cast('Shardless Agent'); flow(t, { target: () => ({ pick: ['p1'] }) }); is(t.life(1), 18); is(t.where('Fire // Ice') || t.where('Fire'), 'library');
+});
+test('702.85a: cascade still works when the spell itself is countered', () => {
+  const t = table([{ field: [...L(2, 'Forest'), ...L(2, 'Island')], hand: ['Shardless Agent'], library: ['Shock', 'Wastes'] }, { field: L(2, 'Island'), hand: ['Counterspell'] }]); t.cast('Shardless Agent').pass().cast('Counterspell', 'Shardless Agent').pass(2); is(t.where('Shardless Agent'), 'graveyard'); flow(t, { target: () => ({ pick: ['p1'] }) }); is(t.life(1), 18);
+});
+test('709.4b: a split card in hand or graveyard has both halves\' colours and mana value', () => {
+  const t = table([{ graveyard: ['Fire // Ice'] }, {}]), f = t.g.ch(t.g.player(0).graveyard[0]); is(f.mv, 4); same([...f.colors].sort(), ['R', 'U']);
+});
+test('603.3b, 101.4: four Soul Wardens: the active player\'s goes on first, the last player\'s resolves first', () => {
+  const t = table([{ field: ['Blood Artist'] }, { field: ['Blood Artist', ...L(2, 'Mountain')], hand: ['Lightning Bolt'] }, { field: ['Blood Artist', 'Grizzly Bears'] }, { field: ['Blood Artist'] }], { active: 1 }); t.cast('Lightning Bolt', 'Grizzly Bears').resolve(); flow(t, {}, x => x.g.s.zones.stack.length === 4); same(onStack(t), [1, 2, 3, 0]);
+});
+test('800.4a: a player who loses takes their cards along, a stolen creature goes home, a reanimated one is exiled', () => {
+  const t = table([{ field: L(3, 'Mountain'), hand: ['Lightning Bolt'] }, { life: 3, field: ['Control Magic > Serra Angel', 'Craw Wurm', ...L(5, 'Swamp')] }, { field: ['Serra Angel'] }]); is(t.ch('Serra Angel').controller, 1); t.cast('Lightning Bolt', 'p1').resolve(); yes(t.g.player(1).lost); is(t.where('Serra Angel'), 'battlefield'); is(t.ch('Serra Angel').controller, 2); is(t.where('Craw Wurm'), ''); is(t.g.s.over, null);
+  const u = table([{ field: [...L(1, 'Mountain')], hand: ['Lightning Bolt'] }, { life: 4, field: L(4, 'Swamp'), hand: ['Reanimate'] }, { graveyard: ['Llanowar Elves'] }], { active: 1 }); u.cast('Reanimate', 'Llanowar Elves').resolve(); is(u.life(1), 3); u.pass(2); go(u, 'main1', 2); u.pass(1); u.cast('Lightning Bolt', 'p1').resolve(); is(u.where('Llanowar Elves'), 'exile');
+});
+test('800.4a, 610.3: when the owner of Banisher Priest leaves, the exiled card comes back at once', () => {
+  const t = table([{ field: ['Mountain'], hand: ['Lightning Bolt'] }, { life: 3, field: L(3, 'Plains'), hand: ['Banisher Priest'] }, { field: ['Serra Angel'] }], { active: 1 }); t.cast('Banisher Priest').resolve(); flow(t); is(t.where('Serra Angel'), 'exile'); go(t, 'main1', 2); t.pass(); t.cast('Lightning Bolt', 'p1').resolve(); is(t.where('Serra Angel'), 'battlefield');
+});
+test('800.4a: a spell on the stack leaves with its owner; the others\' go on', () => {
+  const t = table([{ life: 3, field: ['Mountain'], hand: ['Shock'] }, { field: ['Mountain'], hand: ['Lightning Bolt'] }, {}]); t.cast('Shock', 'p2').pass().cast('Lightning Bolt', 'p0').resolve(); yes(t.g.player(0).lost); is(t.g.s.zones.stack.length, 0); is(t.life(2), 20); is(t.g.s.over, null);
+});
+test('603.6c, 800.4a: permanents of a player who leaves do leave the battlefield, so others can see it, but they don\'t die', () => {
+  const t = table([{ field: ['Super Shredder', 'Blood Artist', 'Mountain'], hand: ['Lightning Bolt'] }, { life: 3, field: ['Grizzly Bears', 'Forest'] }, {}]); t.cast('Lightning Bolt', 'p1').resolve(); flow(t); is(count(t, 'Super Shredder', '+1/+1'), 2); is(t.life(0), 20);
+});
+test('500.7: an extra turn taken by someone else in between doesn\'t change the turn order', () => {
+  const t = table([{ library: L(20, 'Wastes') }, { field: ['Leyline of Anticipation', ...L(2, 'Island')], hand: ['Time Walk'], library: L(20, 'Wastes') }, { library: L(20, 'Wastes') }]); t.pass().cast('Time Walk').resolve(); go(t, 'main1', 1); is(t.g.s.turn, 2); go(t, 'main2', 1); for (let k = 0; k < 60 && t.g.s.turn < 3; k++) { if (t.q.kind === 'priority') t.pass(); else flow(t); } is(t.g.s.active, 1, 'after the extra turn comes player 1\'s own turn');
+});
+test('500.7: two extra turns: the newest is taken first', () => {
+  const t = table([{ field: [...L(2, 'Island')], hand: ['Time Walk'] }, { field: ['Leyline of Anticipation', ...L(2, 'Island')], hand: ['Time Walk'] }, {}]); t.cast('Time Walk').resolve(); t.pass().cast('Time Walk').resolve(); const seen = []; for (let k = 0; k < 300 && seen.length < 3; k++) { if (t.g.s.turn > 1 + seen.length) seen.push(t.g.s.active); if (t.q.kind === 'priority') t.pass(); else if (t.q.kind === 'attack') t.act({ attacks: {} }); else flow(t); } same(seen, [1, 0, 1]);
+});
+test('502.3: "doesn\'t untap during its next untap step" is over after that step, even if the creature was untapped then', () => {
+  const t = table([{ field: [...L(4, 'Island')], hand: ['Decision Paralysis'] }, { field: ['Grizzly Bears', 'Serra Angel', 'Island'], hand: ['Twiddle'] }]); t.cast('Decision Paralysis', ['Grizzly Bears', 'Serra Angel']).resolve(); yes(tapped(t, 'Grizzly Bears')); t.pass().cast('Twiddle', 'Grizzly Bears').resolve().say('yes', 'Untap'); is(tapped(t, 'Grizzly Bears'), false);
+  go(t, 'main1', 1); is(t.g.obj(t.id('Grizzly Bears')).stunned, false); yes(tapped(t, 'Serra Angel'));
+});
+test('903.8, 903.9a: commander tax counts casts from the command zone only, and the commander really dies', () => {
+  const t = table([{ commanders: ['Isamaru, Hound of Konda'], field: ['Blood Artist', ...L(4, 'Plains')] }, { field: L(2, 'Mountain'), hand: ['Lightning Bolt'] }], { format: 'commander' }); t.cast('Isamaru, Hound of Konda').resolve(); t.pass().cast('Lightning Bolt', 'Isamaru, Hound of Konda').resolve(); flow(t, { target: () => ({ pick: ['p1'] }) }); is(t.where('Isamaru, Hound of Konda'), 'command'); is(t.life(1), 39); t.cast('Isamaru, Hound of Konda').resolve(); is(t.where('Isamaru, Hound of Konda'), 'battlefield'); is(t.g.permanents().filter(c => c.name === 'Plains' && c.tapped).length, 4);
+});
+test('903.9b: a commander returned to hand may go to the command zone instead; then nothing returned to hand', () => {
+  const t = table([{ commanders: ['Isamaru, Hound of Konda'], field: ['Plains', 'Island'], hand: ['Unsummon'] }, {}], { format: 'commander' }); t.cast('Isamaru, Hound of Konda').resolve(); t.cast('Unsummon', 'Isamaru, Hound of Konda').resolve(); flow(t); is(t.where('Isamaru, Hound of Konda'), 'command'); is(t.g.player(0).hand.length, 0);
+});
+test('Torpor Orb: no enters trigger, but "enters with" and "as enters" still work', () => {
+  const t = table([{ field: ['Torpor Orb', 'Soul Warden', 'Hardened Scales', ...L(4, 'Swamp'), ...L(5, 'Forest')], hand: ['Skinrender', 'Kalonian Hydra'] }, { field: ['Grizzly Bears'] }]); t.cast('Kalonian Hydra').resolve(); is(t.life(0), 20); is(t.pt('Kalonian Hydra'), '5/5'); t.cast('Skinrender').resolve(); is(t.q.kind, 'priority'); is(count(t, 'Grizzly Bears', '-1/-1'), 0);
+});
+test('Panharmonicon doubles triggers of a creature entering, also of another permanent that sees it, but not an opponent\'s', () => {
+  const t = table([{ field: ['Panharmonicon', 'Impact Tremors', 'Forest'], hand: ['Llanowar Elves'] }, { field: ['Soul Warden'] }]); t.cast('Llanowar Elves').resolve(); flow(t); is(t.life(1), 19, 'two damage, one life from the Warden');
+});
+test('607.2a, 603.6c: Fiend Hunter removed before its first ability resolves exiles the creature for good (ruling)', () => {
+  const t = table([{ field: L(3, 'Plains'), hand: ['Fiend Hunter'] }, { field: ['Serra Angel', 'Mountain'], hand: ['Lightning Bolt'] }]); t.cast('Fiend Hunter').pass(2); if (t.q.kind === 'choose') flow(t, {}, x => x.q.kind === 'priority'); t.pass().cast('Lightning Bolt', 'Fiend Hunter'); flow(t); is(t.where('Fiend Hunter'), 'graveyard'); is(t.where('Serra Angel'), 'exile');
+});
+test('610.3: Banisher Priest removed in response exiles nothing (ruling)', () => {
+  const t = table([{ field: L(3, 'Plains'), hand: ['Banisher Priest'] }, { field: ['Serra Angel', 'Mountain'], hand: ['Lightning Bolt'] }]); t.cast('Banisher Priest').pass(2); if (t.q.kind === 'choose') flow(t, {}, x => x.q.kind === 'priority'); t.pass().cast('Lightning Bolt', 'Banisher Priest'); flow(t); is(t.where('Serra Angel'), 'battlefield');
+});
+test('608.2b: Ashes to Ashes with one target gone still exiles the other and deals its damage', () => {
+  const t = table([{ field: L(3, 'Swamp'), hand: ['Ashes to Ashes'] }, { field: ['Serra Angel', 'Grizzly Bears', 'Mountain'], hand: ['Lightning Bolt'] }]); t.cast('Ashes to Ashes', ['Serra Angel', 'Grizzly Bears']).pass().cast('Lightning Bolt', 'Grizzly Bears').resolve(); is(t.where('Serra Angel'), 'exile'); is(t.life(0), 15);
+  const u = table([{ field: L(3, 'Swamp'), hand: ['Ashes to Ashes'] }, { field: ['Mogg Fanatic', 'Grizzly Bears', 'Mountain'], hand: ['Lightning Bolt'] }]); u.cast('Ashes to Ashes', ['Mogg Fanatic', 'Grizzly Bears']).pass().use('Mogg Fanatic', 0, 'p0').cast('Lightning Bolt', 'Grizzly Bears').resolve(); is(u.life(0), 19, 'both gone: no damage');
+});
+test('Phage put onto the battlefield without being cast loses you the game; Platinum Angel says no (101.2)', () => {
+  const t = table([{ field: ['Swamp'], hand: ['Reanimate'], graveyard: ['Phage the Untouchable'] }, {}]); t.cast('Reanimate', 'Phage the Untouchable').resolve(); flow(t); is(t.g.s.over.winner, 1);
+  const u = table([{ field: ['Swamp', 'Platinum Angel'], hand: ['Reanimate'], graveyard: ['Phage the Untouchable'] }, {}]); u.cast('Reanimate', 'Phage the Untouchable').resolve(); flow(u); is(u.g.s.over, null); is(u.life(0), 13);
+});
+test('"enters or deals combat damage to a player" triggers on both', () => {
+  const t = table([{ field: ['Tomebound Lich'], hand: ['Wastes'] }, {}]); const n = t.g.player(0).library.length; t.attack({ 'Tomebound Lich': 'p1' }); t.until('main2'); flow(t); is(t.g.player(0).library.length, n - 1);
+});
+test('104.3f, 704.5c: poison doesn\'t beat Platinum Angel, but does the moment she leaves', () => {
+  const t = table([{ field: ['Platinum Angel', ...L(3, 'Swamp')], hand: ['Murder'] }, {}]); t.g.player(0).poison = 10; t.pass(1); t.pass(1); is(t.g.s.over, null); const u = table([{ field: ['Platinum Angel', ...L(3, 'Swamp')], hand: ['Murder'] }, {}]); u.g.player(0).poison = 10; u.cast('Murder', 'Platinum Angel').resolve(); is(u.g.s.over.winner, 1);
+});
+test('702.26e: a phased-out creature isn\'t hit by Day of Judgment and keeps its Aura and counters', () => {
+  const t = table([{ field: ['Grizzly Bears', 'Rancor > Grizzly Bears', ...L(4, 'Plains'), ...L(2, 'Island')], hand: ['Reality Ripple', 'Day of Judgment'] }, {}]); add(t, 'Grizzly Bears', '+1/+1', 1); t.cast('Reality Ripple', 'Grizzly Bears').resolve(); t.cast('Day of Judgment').resolve(); is(t.where('Grizzly Bears'), 'battlefield'); go(t, 'main1', 1); go(t, 'upkeep', 0); is(t.pt('Grizzly Bears'), '5/3');
+});
+test('302.6: a creature stolen with Act of Treason has haste, and going back makes it sick for nobody\'s turn', () => {
+  const t = table([{ field: L(3, 'Mountain'), hand: ['Act of Treason'] }, { field: ['Serra Angel'] }]); t.cast('Act of Treason', 'Serra Angel').resolve(); t.attack({ 'Serra Angel': 'p1' }).until('main2'); is(t.life(1), 16); go(t, 'main1', 1); is(t.ch('Serra Angel').controller, 1); yes(!t.ch('Serra Angel').sick);
+});

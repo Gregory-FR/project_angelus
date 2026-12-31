@@ -59,6 +59,8 @@ export class Game {
     if (o.zone === 'battlefield') return this.field().get(id) || this.s.lki[id];
     return offField(this, o);
   }
+  /** The same, but follows a card that moved from a zone where nothing was remembered about it, such as a graveyard. */
+  chNow(id) { return this.ch(id) || (this.s.moved[id] != null ? this.chNow(this.s.moved[id]) : undefined); }
   has(id, k) { return !!this.ch(id)?.keywords.has(k); }
   alive() { return this.s.players.filter(p => !p.lost).map(p => p.i); }
   /** Players in turn order, starting with the active player (101.4). */
@@ -456,7 +458,7 @@ export class Game {
     if (a.typesInGraves) { const t = new Set(); for (const p of this.s.players) for (const id of p.graveyard) this.plain(id).types.forEach(x => t.add(x)); return t.size; }
     if (a.blocking) return this.obj(ctx.self)?.blocking?.length || 0;
     if (a.sum !== undefined) return a.sum.reduce((n, x) => n + this.num(x, ctx), 0);
-    if (a.stat) { const c = a.of.ref === 'self' ? (this.obj(ctx.self)?.zone === 'battlefield' ? this.ch(ctx.self) : ctx.src || this.ch(ctx.self)) : a.of.ref === 'sacrificed' ? ctx.sacrificed : this.ch(ctx.it?.[0]); return c?.[a.stat] ?? 0; }
+    if (a.stat) { const c = a.of.ref === 'self' ? (this.obj(ctx.self)?.zone === 'battlefield' ? this.ch(ctx.self) : ctx.src || this.ch(ctx.self)) : a.of.ref === 'sacrificed' ? ctx.sacrificed : this.chNow(ctx.it?.[0]); return c?.[a.stat] ?? 0; }
     if (a.greatest) return Math.max(0, ...[...field.values()].filter(v => matches(a.among, v, this.fctx({ ...ctx, selfPower: 0 }))).map(v => v[a.greatest] ?? 0));
     if (a.devotion) return [...field.values()].filter(v => v.controller === ctx.you).reduce((n, v) => n + symbols(v.cost).filter(y => y.split('/').includes(a.devotion)).length, 0);
     if (a.halfLife) return Math.ceil(this.player(ctx.who ?? ctx.you).life / 2);
@@ -489,7 +491,7 @@ export class Game {
       case 'evolve': { const a = this.ch(ctx.it?.[0]), b = this.ch(ctx.self); return !!a && !!b && (a.power > b.power || a.toughness > b.toughness); }
       case 'did': return c.what === 'creatureDied' ? this.didThis('all', c.what) > 0 : c.what === 'oppLostLife' ? this.opponents(ctx.you).some(i => this.didThis(i, 'lostLife')) : this.didThis(ctx.you, c.what) > 0;
       case 'self': { const v = field.get(ctx.self); return !!v && matches(c.filter, v, { you: ctx.you, self: null }); }
-      case 'it': { const v = this.ch(ctx.it?.[0]); return !!v && matches(c.filter, v, { you: ctx.you, self: ctx.self }); }
+      case 'it': { const v = this.chNow(ctx.it?.[0]); return !!v && matches(c.filter, v, { you: ctx.you, self: ctx.self }); }
       case 'attached': { const v = field.get(self?.attachedTo); return !!v && matches(c.filter, v, { you: ctx.you, self: ctx.self }); }
       case 'monarch': return this.s.monarch === ctx.you;
       case 'noCounter': return !!self && !(self.counters[c.kind] > 0);
