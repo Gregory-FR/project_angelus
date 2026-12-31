@@ -1,0 +1,31 @@
+{
+  "series": "Do you know the combo?",
+  "title": "Ratadrabik + Boromir",
+  "size": [1080, 1920], "fps": 30,
+  "lines": [
+    {"id": "hook",      "text": "Do you know the combo?", "pause": 0.35},
+    {"id": "names",     "text": "Ratadrabik of Urborg, and Boromir, Warden of the Tower.", "pause": 0.6},
+    {"id": "r-name",    "text": "Ratadrabik of Urborg.", "pause": 0.35},
+    {"id": "r-ward",    "text": "Vigilance, ward two.", "pause": 0.35},
+    {"id": "r-others",  "text": "Other Zombies you control have vigilance.", "pause": 0.4},
+    {"id": "r-dies",    "text": "Whenever another legendary creature you control dies, create a token that's a copy of that creature,", "pause": 0.12},
+    {"id": "r-except",  "text": "except it's not legendary, and it's a two two black Zombie in addition to its other colors and types.", "pause": 0.6},
+    {"id": "b-name",    "text": "Boromir, Warden of the Tower.", "pause": 0.35},
+    {"id": "b-vig",     "text": "Vigilance.", "pause": 0.3},
+    {"id": "b-counter", "text": "Whenever an opponent casts a spell, if no mana was spent to cast it, counter that spell.", "pause": 0.4},
+    {"id": "b-sac",     "text": "Sacrifice Boromir, Warden of the Tower: Creatures you control gain indestructible until end of turn.", "pause": 0.3},
+    {"id": "b-ring",    "text": "The Ring tempts you.", "pause": 0.5},
+    {"id": "tip",       "text": "That means you choose a creature you control as your Ring-bearer. And your Ring-bearer is legendary. Remember that part.", "pause": 0.6},
+    {"id": "how",       "text": "So, how does it work? You only need these two on the battlefield.", "pause": 0.4},
+    {"id": "s1",        "text": "Step one. Sacrifice Boromir.", "pause": 0.3},
+    {"id": "s2",        "text": "Step two. A legendary creature died, so Ratadrabik makes a token copy of him. It's a two two Zombie, and it's not legendary.", "pause": 0.35},
+    {"id": "s3",        "text": "Step three. Now Boromir's own ability resolves. The Ring tempts you, and you pick the token. Your Ring-bearer is legendary, so Boromir is legendary again.", "pause": 0.35},
+    {"id": "s4",        "text": "Step four. Repeat, as often as you like.", "pause": 0.4},
+    {"id": "results",   "text": "Boromir dies, and comes back, forever.", "pause": 0.5},
+    {"id": "win",       "text": "So how does that end the game? Add Zulaport Cutthroat.", "pause": 0.35},
+    {"id": "z-text",    "text": "Whenever this creature or another creature you control dies, each opponent loses one life, and you gain one life.", "pause": 0.35},
+    {"id": "drain",     "text": "Every time Boromir dies, everybody else loses one. And Boromir can die all day.", "pause": 0.3},
+    {"id": "over",      "text": "Game over.", "pause": 0.6},
+    {"id": "outro",     "text": "So, did you know the combo?", "pause": 1.4}
+  ]
+}
