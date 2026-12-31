@@ -1,15 +1,16 @@
 <!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8">
 <title>Playtest table</title>
-<meta name="claude:search" content="A Magic: The Gathering playtest table that enforces the rules. A person picks decks, plays against the computer or hot-seat with two to four players, sees every spell and trigger on a floating stack panel, puts triggers in order, and can also move any card by hand. Dark green-blue playmat. Other names: playtester, simulator, goldfish, stack viewer.">
+<meta name="claude:search" content="A Magic: The Gathering playtest table that enforces the rules. A person picks decks, plays against the computer or hot-seat with two to four players, sees every spell and trigger on the stack, puts triggers in order, and can also move any card by hand. Dark table. Other names: playtester, simulator, goldfish, stack viewer.">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya+Sans:ital,wght@0,400;0,500;0,700;0,800;1,400&family=Grenze:wght@600;700&display=swap">
 <link rel="stylesheet" href="style.css">
 </head><body>
 <header>
   <h1>Playtest</h1>
+  <div id="turn"></div>
   <ol id="phases" aria-label="Steps of the turn"></ol>
-  <nav><button id="b-undo">Undo</button><button id="b-log" aria-expanded="false">Log</button><button id="b-menu">Game</button></nav>
+  <nav><button id="b-undo" title="Undo (Z)">Undo</button><button id="b-log" aria-expanded="false" title="Log (L)">Log</button><button id="b-menu">Game</button></nav>
 </header>
 <main id="table" aria-label="Table"></main>
 <svg id="arrows" aria-hidden="true"><defs><marker id="tip" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z"/></marker><marker id="tipatk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z"/></marker><marker id="tipblk" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z"/></marker></defs><g></g></svg>

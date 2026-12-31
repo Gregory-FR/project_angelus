@@ -17,13 +17,13 @@ export function readCost(cost, x = 0) {
 export const showCost = r => (r.generic || !r.pips.length ? `{${r.generic}}` : '') + r.pips.map(p => `{${p.join('/')}}`).join('');
 
 /** Which units of the pool pay this cost? Returns indexes, or null. Colourless is spent on generic first. */
-export function payFrom(pool, need) {
+export function payFrom(pool, need, first = 0) { // the first ones have strings attached: use those where they fit
   const used = new Set();
   const pips = [...need.pips].sort((a, b) => a.length - b.length);
   let generic = need.generic;
   const go = i => {
     if (i === pips.length) {
-      const free = pool.map((c, k) => k).filter(k => !used.has(k)).sort((a, b) => (pool[a] === 'C' ? 0 : 1) - (pool[b] === 'C' ? 0 : 1));
+      const free = pool.map((c, k) => k).filter(k => !used.has(k)).sort((a, b) => (a < first || pool[a] === 'C' ? 0 : 1) - (b < first || pool[b] === 'C' ? 0 : 1));
       if (free.length < generic) return false;
       free.slice(0, generic).forEach(k => used.add(k)); return true;
     }
