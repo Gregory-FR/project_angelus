@@ -1,6 +1,13 @@
-// Plays by itself. Not clever: it plays what it can, attacks when that looks safe, and always gives a legal answer.
-// Used for a computer opponent and for thousands of test games.
-export function autoAnswer(g, rand = Math.random, wild = false) {
+// Players that play themselves. `autoAnswer` thinks (smart.js); `randomAnswer` is the old careless one, still the best at finding bugs.
+import { smartAnswer } from './smart.js';
+/** A sensible answer. It always answers: if the thinking fails or gives something illegal, chance decides. */
+export function autoAnswer(g, rand = Math.random) {
+  if (!g.decision) return null; let a = null; try { a = smartAnswer(g); } catch (e) { autoAnswer.trouble?.(e, g); }
+  if (a && !g.checkAnswer(g.decision, a)) return a; if (a) autoAnswer.trouble?.(new Error('not allowed: ' + JSON.stringify(a)), g);
+  if (g.decision.kind === 'priority') return { do: 'pass' }; return randomAnswer(g, rand);
+}
+// Not clever: it plays what it can, attacks when that looks safe, and always gives a legal answer. Used for thousands of test games.
+export function randomAnswer(g, rand = Math.random, wild = false) {
   const q = g.decision, pick = a => a[Math.floor(rand() * a.length)], shuffled = a => a.map(x => [rand(), x]).sort((x, y) => x[0] - y[0]).map(x => x[1]);
   if (!q) return null;
   switch (q.kind) {
