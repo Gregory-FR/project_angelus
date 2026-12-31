@@ -35,6 +35,8 @@ export const effectMethods = {
           this.log(`${c.name} ${r.exile ? 'is exiled' : 'is shuffled into its library'} instead.`, { rule: '614.6' }); m.silent = true;
         }
       }
+      if (m.cause === 'discard' && m.to === 'graveyard' && c.abilities?.some(a => a.kind === 'madness')) { m.to = 'exile'; m.mad = true; } // 702.35a
+      if (m.back && !o.flashback) m.to = 'hand';
       if (o.exileOnLeave && m.from === 'battlefield' && m.to !== 'exile') m.to = 'exile';
       if (o.flashback && m.from === 'stack' && m.to !== 'battlefield') m.to = 'exile';
       if (o.commander && (m.to === 'hand' || m.to === 'library') && (yield* this.yes(o.owner, `${c.name} would go to your ${m.to}. Put it into the command zone instead?`))) m.to = 'command'; // 903.9b
@@ -48,12 +50,12 @@ export const effectMethods = {
     for (const m of list) {
       const o = this.obj(m.id), was = m.from === 'battlefield' ? before.get(m.id) || this.ch(m.id) : this.ch(m.id), plan = entering.find(e => e[0] === m)?.[1];
       if (o.kind === 'ability') { this.offStack(m.id); continue; }
-      const extra = m.to === 'battlefield' ? { down: m.faceDown ? m.down : undefined, escaped: o.escaped && m.from === 'stack', controller: m.controller ?? o.controller ?? o.owner, x: o.x, kicked: o.kicked, wasCast: o.wasCast && m.from === 'stack', castFrom: o.castFrom, faceDown: m.faceDown, evoked: o.evoked && m.from === 'stack', dashed: o.dashed && m.from === 'stack', suspendHaste: o.suspendHaste && m.from === 'stack', extraSubs: plan.subs, ...plan.fields } : m.to === 'exile' && m.faceDown ? { faceDown: true } : {};
+      const extra = m.to === 'battlefield' ? { down: m.faceDown ? m.down : undefined, escaped: o.escaped && m.from === 'stack', controller: m.controller ?? o.controller ?? o.owner, x: o.x, kicked: o.kicked, wasCast: o.wasCast && m.from === 'stack', castFrom: o.castFrom, faceDown: m.faceDown, evoked: o.evoked && m.from === 'stack', dashed: o.dashed && m.from === 'stack', suspendHaste: o.suspendHaste && m.from === 'stack', ...(m.from === 'stack' ? { paid: o.castAs, paidMana: o.paidMana } : {}), extraSubs: plan.subs, ...plan.fields } : m.to === 'exile' && m.faceDown ? { faceDown: true } : {};
       const nid = this.relocate(m.id, m.to, { where: m.where === 'top' ? 'top' : 'bottom', ...extra });
       if (nid == null) continue;
       map[m.id] = nid; if (ctx?.map) ctx.map[m.id] = nid;
       if (m.where === 'shuffle') m.shuffle = true;
-      if (m.to === 'battlefield') { const n = this.obj(nid); if (plan.tapped) n.tapped = true; if (plan.def) { n.def = plan.def; n.copied = true; } n.entersCounters = plan.counters; n.attachedTo = m.attachTo ?? null; if (plan.turnDown) for (const c of before.values()) if (c.id !== nid && c.types.includes('creature') && !c.token && this.obj(c.id)?.zone === 'battlefield' && !(this.obj(c.id).defs?.length > 1)) this.obj(c.id).faceDown = true; if (m.attacking != null) n.attacking = m.attacking; n.exileOnLeave = m.exileOnLeave; }
+      if (m.to === 'battlefield') { const n = this.obj(nid); if (plan.tapped) n.tapped = true; if (plan.def) { n.def = plan.def; n.copied = true; } n.entersCounters = plan.counters; n.attachedTo = m.attachTo ?? null; if (plan.turnDown) for (const c of before.values()) if (c.id !== nid && c.types.includes('creature') && !c.token && this.obj(c.id)?.zone === 'battlefield' && !(this.obj(c.id).defs?.length > 1)) this.obj(c.id).faceDown = true; if (m.from === 'stack' && o.sneakAt != null && this.s.combat) { n.tapped = true; m.attacking = o.sneakAt; } if (m.attacking != null && this.s.combat) n.attacking = m.attacking; n.exileOnLeave = m.exileOnLeave; }
       m.newId = nid; m.was = was; if (m.from === 'battlefield') s.lki[m.id] = was; // as it was before anything left
     }
     this.dirty();
@@ -73,6 +75,7 @@ export const effectMethods = {
       if (m.from !== 'library' || m.to !== 'hand') this.logMove(m);
     }
     for (const m of list) if (m.shuffle) this.shuffleList(this.player(m.was.owner).library);
+    for (const m of list) if (m.newId) { const n = this.obj(m.newId); if (m.cause === 'discard' && n) n.discardedOn = s.turn; if (m.mad && n) this.mad(m.newId); if (m.to === 'battlefield' && n) { if (n.paid) this.arrived(m.newId, n.paid); if (n.prepareIt) { delete n.prepareIt; this.makePrepared(m.newId); } } }
     this.fire(events, before);
     yield* this.returnHome();
     return map;
@@ -121,6 +124,9 @@ export const effectMethods = {
         const r = yield* this.choose(you, 'sacrifice', `${def.name}: devour which creatures?`, food.map(v => this.opt(v.id)), { min: 0, max: food.length, always: true }); if (r.length) { const gone = yield* this.sacrificeThese(you, r); add('+1/+1', a.devour * Object.keys(gone).length); }
       }
       if (a.counters) add(a.counters.kind, this.num(a.counters.amount, ctx));
+      if (a.riot || a.mayCounter) { const r = yield* this.choose(you, 'may', `${def?.name || 'It'}: enter with a +1/+1 counter?`, [{ key: 'yes', label: 'A +1/+1 counter' }, { key: 'no', label: a.riot ? 'Haste instead' : 'No counter' }], { always: true }); if (r[0] === 'yes') add('+1/+1', 1); else if (a.riot) plan.fields.suspendHaste = true; }
+      if (a.prepared) plan.fields.prepareIt = true;
+      if (a.amplify) { const l = this.player(you).hand.filter(i => i !== m.id && this.ch(i).types.includes('creature') && this.ch(i).subtypes.some(t => c.subtypes.includes(t))); if (l.length) { const r = yield* this.choose(you, 'reveal', `${def.name}: reveal which cards from your hand (amplify)?`, l.map(i => this.opt(i)), { min: 0, max: l.length, always: true }); if (r.length) { this.log(`${this.player(you).name} reveals ${r.map(i => this.name(i)).join(', ')}.`); add('+1/+1', a.amplify * r.length); } } }
       if (a.choose) plan.fields.chosen = yield* this.chooseAs(you, a.choose, def);
     }
     if (plan.fields.turnDown) { delete plan.fields.turnDown; plan.turnDown = true; }
@@ -361,7 +367,7 @@ export const effectMethods = {
     }
     const spell = def.abilities.find(a => a.kind === 'spell');
     yield* this.carryOut(spell || { text: '' }, spell ? effect : { targets: [], steps: [] }, ctx, def.name);
-    if (this.obj(id)?.zone === 'stack') { if (o.isCopy) this.offStack(id); else yield* this.moveAll([{ id, to: o.adventure ? 'exile' : 'graveyard' }]); }
+    if (this.obj(id)?.zone === 'stack') { if (o.isCopy) this.offStack(id); else yield* this.moveAll([{ id, to: o.adventure ? 'exile' : 'graveyard', back: !!o.kicked && def.abilities.some(a => a.kind === 'kicker' && a.name === 'buyback') }]); }
     if (o.adventure) { const n = this.s.moved[id]; if (this.obj(n)?.zone === 'exile') this.obj(n).onAdventure = true; }
   },
   offStackCopyToToken(id) { const o = this.obj(id); o.token = true; },

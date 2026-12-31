@@ -1,6 +1,6 @@
 // Carries out the instructions that more.js reads. Each step is a method with the name the reader gave it.
 import { matches, parseFilter } from './filter.js';
-import { keyword, tokenDef, cap, symbols } from './oracle.js';
+import { keyword, tokenDef, parseText, cap, symbols } from './oracle.js';
 import { readCost } from './mana.js';
 const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), pk = i => 'p' + i;
 const NAMES = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' };
@@ -9,7 +9,7 @@ const plain = f => ({ ...f, card: undefined, ctrl: undefined });
 
 /** What a copy has different from the original (707.9). */
 export function exceptDef(d, e) {
-  if (!e) return d; const r = { ...d };
+  if (!e) return d; const r = { ...d }; if (e.quotes) r.abilities = [...r.abilities, ...parseText(e.quotes.join('\n'), { ...d, name: '', text: '' })];
   if (e.notLegendary) r.supertypes = d.supertypes.filter(x => x !== 'Legendary');
   if (e.addTypes) r.types = [...new Set([...d.types, ...e.addTypes])]; if (e.addSubs) r.subtypes = [...new Set([...d.subtypes, ...e.addSubs])];
   if (e.creatureSubs) r.subtypes = e.creatureSubs; if (e.addColors) r.colors = [...new Set([...d.colors, ...e.addColors])];
@@ -75,7 +75,7 @@ export const moreSteps = {
   },
   /** Permission to play the cards just exiled, for this turn or until the end of your next one. */
   *mayPlay(st, ctx) { for (const id of ctx.it || []) { const o = this.obj(id); if (o?.zone === 'exile') o.mayPlay = { who: ctx.you, turn: this.s.turn, next: st.until === 'next' ? this.player(ctx.you).turnsTaken + 1 : null, cast: st.cast, any: st.any }; } this.dirty(); },
-  playable(o, p) { const m = o.mayPlay; return !!m && m.who === p && (m.next != null ? this.player(p).turnsTaken < m.next || this.player(p).turnsTaken === m.next && this.s.active === p : m.turn === this.s.turn); },
+  playable(o, p) { const m = o.mayPlay; if (m?.after != null) return m.who === p && this.s.turn > m.after; return !!m && m.who === p && (m.next != null ? this.player(p).turnsTaken < m.next || this.player(p).turnsTaken === m.next && this.s.active === p : m.turn === this.s.turn); },
   /** "... unless that player pays" and "that player may pay ...": the others decide, each for themselves. */
   *theyPay(st, ctx) {
     for (const p of this.playersOf(st.who, ctx)) {
@@ -196,7 +196,7 @@ export const moreSteps = {
   },
   /** An activation cost after the effects that make it cheaper. */
   cheaper(p, c, a) {
-    let n = 0, least = 0; if (!a.cost?.mana) return a.cost?.mana; for (const [v, r] of this.ruleAbilities('abilityCost')) if ((r.who === 'any' || v.controller === p) && (r.equip ? a.equip : matches(r.filter, c, { you: v.controller, self: v.id }))) { n += r.n; least = Math.max(least, r.least || 0); }
+    let n = 0, least = 0; if (!a.cost?.mana) return a.cost?.mana; for (const [v, r] of this.ruleAbilities('abilityCost')) if ((r.who === 'any' || v.controller === p) && (r.equip ? a.equip : r.attached ? this.obj(v.id)?.attachedTo === c.id : matches(r.filter, c, { you: v.controller, self: v.id }))) { n += r.n; least = Math.max(least, r.least || 0); }
     if (a.less && (!a.less.cond || this.cond(a.less.cond, { you: p, self: c.id }))) n += a.less.n * this.num(a.less.each, { you: p, self: c.id });
     if (!n) return a.cost.mana; const all = symbols(a.cost.mana), rest = all.filter(y => !/^\d+$/.test(y)), g = all.filter(y => /^\d+$/.test(y)).reduce((x, y) => x + +y, 0), left = Math.max(0, g - n, rest.length ? 0 : Math.min(g, least)); return (left || !rest.length ? `{${left}}` : '') + rest.map(y => `{${y}}`).join('');
   },

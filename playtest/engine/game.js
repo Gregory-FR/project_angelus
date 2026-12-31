@@ -1,5 +1,6 @@
 // The referee. Runs a game as one long procedure that stops whenever a player must decide something.
 // Same decks + same seed + same answers = the same game, so every game can be replayed.
+import { deepSteps } from './deep.js';
 import { matches, parseFilter } from './filter.js';
 import { offDef, makeDefs, manaValue, symbols, tokenDef, parseText, cap } from './oracle.js';
 import { computeField, offField } from './layers.js';
@@ -319,7 +320,7 @@ export class Game {
     let any = false;
     for (let guard = 0; guard < 1000; guard++) {
       if (this.s.over) return any;
-      if (yield* this.stateActions()) { any = true; continue; }
+      this.tidyPrepared(); if (yield* this.stateActions()) { any = true; continue; }
       for (const c of this.field().values()) if (c.keywords.has('ascend') && !this.player(c.controller).blessed && this.permanents(null).filter(v => v.controller === c.controller).length >= 10) { this.player(c.controller).blessed = true; this.log(`${this.player(c.controller).name} gets the city's blessing.`, { rule: '702.131' }); this.dirty(); any = true; }
       this.checkStateTriggers();
       if (this.s.pend.length) { yield* this.stackTriggers(); any = true; continue; }
@@ -464,7 +465,7 @@ export class Game {
   num(a, ctx = {}) {
     if (typeof a === 'number') return a; if (a == null) return 0;
     const field = ctx.field || this.field();
-    const more = this.moreNum(a, ctx, field) ?? this.manyNum(a, ctx); if (more != null) return more;
+    const more = this.moreNum(a, ctx, field) ?? this.manyNum(a, ctx) ?? this.deepNum(a, ctx); if (more != null) return more;
     if (a.x) return ctx.x ?? this.obj(ctx.self)?.x ?? 0;
     if (a.event) return ctx.n ?? 0;
     if (a.times !== undefined) return a.times * this.num(a.of, ctx);
@@ -521,8 +522,8 @@ export class Game {
       case 'eminence': return ['command', 'battlefield'].includes(self?.zone);
       case 'noCounter': return !!self && !(self.counters[c.kind] > 0);
     }
-    return this.moreCond(c, ctx, field);
+    return this.deepCond(c, ctx) ?? this.moreCond(c, ctx, field);
   }
 }
-Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, moreSteps, manySteps, specialMethods, faceDownMethods);
+Object.assign(Game.prototype, triggerMethods, effectMethods, castMethods, combatMethods, manualMethods, moreSteps, manySteps, deepSteps, specialMethods, faceDownMethods);
 export { readCost, payFrom, plan, showCost, tokenDef, parseText, parseFilter, cap, matches };

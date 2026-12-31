@@ -3,6 +3,7 @@
 import { SPECIALS } from './special.js';
 import { moreAmount, moreEach, CONDS, JOINED, CLAUSES2, moreMana, TRIGGERS2, moreStep, STATICS2, REPLACEMENTS2, RULES2, moreKeyword } from './more.js';
 import { WHOLE, forOpponents, manyEach, manyCond, manyClauses, manyJoined, manyRules, manyKeyword } from './many.js';
+import { deepKeyword, readStation, readSpree, deepConds, deepTriggers, deepClauses, deepJoined, deepRules, deepReplacements, deepStatics } from './deep.js';
 import { parseFilter, toNumber, NUM, KW_LIST, KEYWORDS, COLOR_NAMES, TYPES, singular } from './filter.js';
 
 const SUPERS = ['Basic', 'Legendary', 'Snow', 'World', 'Ongoing', 'Token', 'Elite', 'Host'];
@@ -367,7 +368,7 @@ export function parseCond(s) {
     [/^(?:enchanted|equipped) creature is (?:a |an )?(.+)$/i, m => { const f = parseFilter(m[1]); return f && { c: 'attached', filter: f }; }],
     [/^you're the monarch$/i, () => ({ c: 'monarch' })],
   ];
-  for (const [re, fn] of [...T, ...CONDS, ...manyCond]) if ((m = s.match(re))) { const r = fn(m); if (r) return r; }
+  for (const [re, fn] of [...T, ...CONDS, ...manyCond, ...deepConds]) if ((m = s.match(re))) { const r = fn(m); if (r) return r; }
   return null;
 }
 export const withYou = f => ({ ...f, ctrl: f.ctrl || 'you' });
@@ -388,7 +389,7 @@ export function parseEffect(text, p = { targets: [] }) {
   outer: for (let i = 0; i < sent.length; i++) {
     for (let k = Math.min(sent.length, i + 4); k > i + 1 || k === i + 1; k--) { // several sentences that are one instruction
       const joined = sent.slice(i, k).join(' '), keep = p.targets.length;
-      for (const [re, fn] of [...JOINED, ...manyJoined]) { const m = joined.match(re), r = m && fn(m, p); if (r) { steps.push(...r); i = k - 1; continue outer; } p.targets.length = keep; }
+      for (const [re, fn] of [...deepJoined, ...JOINED, ...manyJoined]) { const m = joined.match(re), r = m && fn(m, p); if (r) { steps.push(...r); i = k - 1; continue outer; } p.targets.length = keep; }
     }
     const s = sent[i];
     const st = sentence(s.replace(/\.$/, '').replace(/\.(?= )/g, '.'), p, steps);
@@ -470,7 +471,7 @@ const CHOOSES = new Set(['toHand', 'tap', 'untap', 'counters', 'pump', 'exile', 
 export function clause(s, p) {
   s = s.trim().replace(/\.$/, '').replace(/^you (?=(?:untap|tap|put|create|exile|return|destroy|proliferate|populate|goad|attach|shuffle|look at|reveal|copy|remove|double|amass|counter) )/i, '');
   const keep = p.targets.length;
-  for (const [re, fn] of [...CLAUSES, ...CLAUSES2, ...manyClauses]) {
+  for (const [re, fn] of [...CLAUSES, ...CLAUSES2, ...manyClauses, ...deepClauses]) {
     const m = s.match(re); if (!m) continue;
     const r = fn(m, p); if (r && !oddChoice(r)) return r;
     p.targets.length = keep;
@@ -582,7 +583,7 @@ function atTrigger(s) {
 export function parseTrigger(word, cond) {
   let c = cond.trim(), once = false;
   if (/^at$/i.test(word)) { const t = atTrigger(c) || moreStep(c); return t && t.whose ? { on: ['step'], ...t } : null; }
-  for (const [re, fn] of [...TRIGGERS, ...TRIGGERS2]) { const m = c.match(re); if (m) { const t = fn(m); if (t) return t; } }
+  for (const [re, fn] of [...deepTriggers, ...TRIGGERS, ...TRIGGERS2]) { const m = c.match(re); if (m) { const t = fn(m); if (t) return t; } }
   // "Whenever A or whenever B"
   const two = c.split(/ (?:and|or) (?:when|whenever) /i);
   if (two.length === 2) { const a = parseTrigger(word, two[0]), b = parseTrigger(word, two[1]); if (a && b) return { any: [a, b] }; }
@@ -600,6 +601,8 @@ export function parseCost(s) {
       for (const y of symbols(t)) { if (y === 'T') c.tap = true; else if (y === 'Q') c.untap = true; else if (y === 'E') c.energy = (c.energy || 0) + 1; else c.mana = (c.mana || '') + `{${y}}`; }
     } else if ((m = t.match(/^([+−–-])?(\d+|X)$/))) { if (m[2] === 'X') c.loyaltyX = m[1] === '+' ? 1 : -1; else c.loyalty = (m[1] && m[1] !== '+' ? -1 : 1) * m[2]; }
     else if (/^sacrifice ~$/i.test(t)) c.sacSelf = true;
+    else if ((m = t.match(/^remove all (\S+) counters from ~$/i))) c.removeAll = m[1].toLowerCase();
+    else if ((m = t.match(/^exile an? (.+ you control)$/i))) { const f = parseFilter(m[1]); if (!f || f.card) return null; c.exilePerm = f; }
     else if ((m = t.match(/^sacrifice (\w+) (.+)$/i)) && toNumber(m[1]) != null) { const f = parseFilter((/^another$/i.test(m[1]) ? 'another ' : '') + m[2]); if (!f) return null; (c.sac ||= []).push({ n: toNumber(m[1]), filter: f, text: t }); }
     else if ((m = t.match(/^sacrifice another (.+)$/i))) { const f = parseFilter('another ' + m[1]); if (!f) return null; (c.sac ||= []).push({ n: 1, filter: f, text: t }); }
     else if ((m = t.match(/^pay (\d+|X) life$/i))) c.life = m[1] === 'X' ? 'x' : +m[1];
@@ -797,11 +800,12 @@ export function parseText(raw, def) {
   const text = normalize(raw || '', def), out = [], isSpell = def.types.includes('instant') || def.types.includes('sorcery');
   // join bullet lists to the line that starts them
   const lines = [];
-  for (const l of text.split('\n').filter(Boolean)) { if (l.startsWith('•') && lines.length) lines[lines.length - 1] += '\n' + l; else lines.push(l); }
+  let all = text.split('\n').filter(Boolean); const station = readStation(all, def, WITH_COND); if (station) { all = station[0]; out.push(...station[1]); }
+  for (const l of all) { if ((l.startsWith('•') || /^\+ \{/.test(l)) && lines.length) lines[lines.length - 1] += '\n' + l; else lines.push(l); }
   const spellLines = []; let level = 0;
   for (let line of lines) {
     let m;
-    const shown = line;
+    const shown = line; if (/^spree\n/i.test(line)) { const e = readSpree(line); out.push({ kind: 'spell', text: line, effect: e, effectText: line, unknown: !e || e.bad }); continue; }
     if ((m = line.match(/^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — ([^]+)$/)) && def.subtypes.includes('Saga')) {
       const e = parseEffect(m[2]); out.push({ kind: 'triggered', text: shown, trig: { on: ['chapter'], chapters: m[1].split(', ').map(r => ROMAN[r]) }, effect: e, effectText: m[2], unknown: !e }); continue;
     }
@@ -824,9 +828,10 @@ export function parseText(raw, def) {
   return out;
 }
 /** Keywords the engine knows by name but doesn't carry out yet. */
-const NOT_YET = new Set(['riot', 'decayed', 'affinity', 'sunburst', 'provoke', 'exploit', 'soulbond', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'landwalk']);
+const NOT_YET = new Set(['decayed', 'affinity', 'provoke', 'soulbond', 'daybound', 'nightbound', 'enlist', 'read ahead', 'landwalk']);
 function addKeyword(k, out, def) {
-  k = k.trim(); out.push(NOT_YET.has(k.toLowerCase()) ? { ...keyword(k), unknown: true } : keyword(k));
+  k = k.trim(); const whole = deepKeyword(cap(k.toLowerCase().replace(/\bx\b/g, 'X')), { subtypes: [], ...def }); if (whole) { out.push(keyword(k), ...whole.map(x => ({ ...x, text: k, from: k.toLowerCase() }))); return; }
+  out.push(NOT_YET.has(k.toLowerCase()) ? { ...keyword(k), unknown: true } : keyword(k));
   for (const [re, fn] of EXPAND) { const m = k.match(re); if (m) for (const l of fn(m).split(/\n(?!•)/)) { const a = ability(l, def, false); if (a) out.push(...[a].flat().map(x => ({ ...x, text: k, from: k.toLowerCase() }))); else out.push({ kind: 'static', text: k, unknown: true }); } }
 }
 /** A keyword that is given to something brings its longer text along: a creature that gains undying really comes back. */
@@ -875,7 +880,7 @@ function oddKeyword(line, def) {
   if (/^(?:~|this spell) can't be countered$/i.test(line0)) return [{ kind: 'cantCounter', text: line }];
   if ((m = line0.match(/^this spell costs ((?:\{[^}]+\})+) more to cast for each target beyond the first$/i))) return [{ kind: 'strive', cost: m[1], text: line }];
   if ((m = line0.match(/^this spell costs \{(\d+|X)\} less to cast(?: for each (.+)|, where X is (.+)| if (.+))?$/i))) { const a = m[2] ? forEach(m[2]) : m[3] ? bigAmount(m[3]) : 1, c = m[4] ? parseCond(m[4]) : null; return a != null && (!m[4] || c) ? [{ kind: 'selfCost', times: m[1] === 'X' ? 1 : +m[1], amount: a, cond: c, text: line }] : null; }
-  return manyKeyword(line) || moreKeyword(line, def);
+  return deepKeyword(line, def) || manyKeyword(line) || moreKeyword(line, def);
 }
 export function ability(line, def, isSpell) {
   let m;
@@ -920,7 +925,7 @@ export function ability(line, def, isSpell) {
     return a;
   }
   // replacement effects, player rules, static abilities
-  for (const [re, fn] of [...REPLACEMENTS, ...REPLACEMENTS2]) if ((m = bare.match(re))) { const r = fn(m); if (r) return [r].flat().map(x => ({ kind: 'replacement', ...x, text: line })); }
+  for (const [re, fn] of [...REPLACEMENTS, ...REPLACEMENTS2, ...deepReplacements]) if ((m = bare.match(re))) { const r = fn(m); if (r) return [r].flat().map(x => ({ kind: 'replacement', ...x, text: line })); }
   const rules = playerRules(bare, line); if (rules) return rules;
   if ((m = bare.match(/^(?:as long as ([^,]+), (.+)|(during your turn), (.+))$/i))) { const c = m[3] ? { c: 'yourTurn' } : parseCond(m[1]), l = c && playerRules(cap(m[2] || m[4]), line); if (l && l.every(a => WITH_COND.has(a.q))) return l.map(a => ({ ...a, cond: c })); }
   if (!isSpell || /^~ (?:can't be countered)/.test(line)) {
@@ -930,7 +935,7 @@ export function ability(line, def, isSpell) {
 }
 const WITH_COND = new Set(['noCast', 'noActivate', 'playerHexproof', 'fromTop', 'noMaxHand', 'extraLand', 'cost', 'flash', 'untapOthers', 'abilityCost', 'noCounter']);
 function playerRules(bare, line) {
-  for (const [re, fn] of [...PLAYER_RULES, ...RULES2, ...manyRules]) { const m = bare.match(re), r = m && fn(m); if (!r) continue; const l = [r].flat().map(x => x.static ? staticText(x.static)?.map(a => ({ kind: 'static', ...a, text: line })) : { kind: 'playerRule', ...x, text: line }); if (l.every(Boolean)) return l.flat(); }
+  for (const [re, fn] of [...PLAYER_RULES, ...RULES2, ...manyRules, ...deepRules]) { const m = bare.match(re), r = m && fn(m); if (!r) continue; const l = [r].flat().map(x => x.static ? staticText(x.static)?.map(a => ({ kind: 'static', ...a, text: line })) : { kind: 'playerRule', ...x, text: line }); if (l.every(Boolean)) return l.flat(); }
   return null;
 }
 /** What mana may be spent on (106.6). Null when the sentence isn't understood. */
@@ -950,7 +955,7 @@ function staticText(s) {
   const parts = [];
   for (const one of s.split(/\.\s+(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
     let hit = null;
-    for (const [re, fn] of [...STATICS, ...STATICS2]) { if ((m = one.match(re))) { const r = fn(m); if (r) { hit = r; break; } } }
+    for (const [re, fn] of [...STATICS, ...STATICS2, ...deepStatics]) { if ((m = one.match(re))) { const r = fn(m); if (r) { hit = r; break; } } }
     if (!hit) { const two = one.match(/^(.+?) (gets? .+?|has .+?|have .+?) and (can't .+|attacks .+)$/i); if (two) { const a = staticText(`${two[1]} ${two[2]}`), b = staticText(`${two[1]} ${two[3]}`); if (a && b) { parts.push(...a, ...b); continue; } }
       const both = one.match(/^(~ gets? \S+) and ((?:other )?creatures you control (?:have|get) .+)$/i); if (both) { const a = staticText(both[1]), b = staticText(both[2]); if (a && b) { parts.push(...a, ...b); continue; } } return null; }
     parts.push(...[hit].flat());
@@ -973,6 +978,7 @@ export function makeDefs(card) {
     d = card.f.map((f, i) => {
       const tl = parseTypeLine(f.t), stat = v => v === undefined || v === '' ? undefined : /^-?\d+$/.test(v) ? +v : 0;
       const [pw, to] = /\//.test(f.p) ? f.p.split('/') : [];
+      if (/^Cleave /m.test(f.x || '')) f = { ...f, x: f.x.replace(/[[\]]/g, '') };
       const def = { name: f.n, cost: f.c, colors: f.k ? [...f.k] : costColors(f.c), ...tl, text: f.x, power: stat(pw), toughness: stat(to), star: /[*]/.test(f.p), loyalty: /loyalty/.test(f.p) ? stat(f.p.slice(8)) : undefined, defense: /defense/.test(f.p) ? stat(f.p.slice(8)) : undefined, face: i, layout: card.l, card, identity: card.i };
       def.abilities = parseText(def.text, def);
       if (def.abilities.some(a => a.kind === 'keyword' && a.k === 'devoid')) def.colors = [];

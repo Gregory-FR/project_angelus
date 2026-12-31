@@ -3,7 +3,7 @@ import { matches } from './filter.js';
 import { downDef } from './down.js';
 const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.slice(1);
 // These look back to just before the event (603.10)
-const LOOK_BACK = new Set(['dies', 'leaves', 'exiled', 'sacrifice', 'leftGraveyard', 'playerLost']);
+const LOOK_BACK = new Set(['exploits', 'dies', 'leaves', 'exiled', 'sacrifice', 'leftGraveyard', 'playerLost']);
 const who = (w, player, you) => w === 'any' || !w || (w === 'you' ? player === you : player !== you);
 
 export const triggerMethods = {
@@ -94,7 +94,7 @@ export const triggerMethods = {
       case 'damagedPlayer': return who(t.who, e.player, you) && (!t.combat || e.combat) ? { that: e.player, n: e.amount, it: [e.source] } : null;
       case 'cast': case 'copied': {
         if (t.self) return e.id === c.id && e.type === 'cast' ? { ...it, fromStack: true, that: e.player } : null;
-        if (!who(t.who, e.player, you)) return null;
+        if (!who(t.who, e.player, you) || t.prepared && !e.prepared) return null;
         if (c.zone === 'stack') return null;
         if (t.filter && !matches({ ...t.filter, spell: undefined }, e.ch, { ...ctx, self: t.filter.other ? c.id : null })) return null;
         if (t.nth && e.type === 'cast') { const n = t.filter.alts[0].types.length || t.filter.notTypes ? this.s.did[e.player]?.castList?.filter(x => matches({ ...t.filter, spell: undefined }, x, ctx)).length : e.nth; if (n !== t.nth) return null; }
@@ -120,7 +120,7 @@ export const triggerMethods = {
       case 'leftGraveyard': return e.ch.owner === you && (!t.filter || matches({ ...t.filter, card: undefined }, e.ch, ctx)) ? { ...it } : null;
       case 'playLand': return who(t.who, e.player, you) ? { ...it, that: e.player } : null;
       case 'tokenMade': return e.player === you && matches(t.filter, this.ch(e.id), ctx) ? { ...it } : null;
-      case 'activate': { if (!who(t.who, e.player, you)) return null; const r = subj(e.source, this.ch(e.source)); return r.ok ? { it: [e.source], that: e.player } : null; }
+      case 'activate': { if (!who(t.who, e.player, you) || t.loyalty && !e.loyalty) return null; if (t.ability) return subj(e.source, this.ch(e.source)).ok ? { it: [e.id], that: e.player } : null; const r = subj(e.source, this.ch(e.source)); return r.ok ? { it: [e.source], that: e.player } : null; }
       case 'tappedForMana': { const r = subj(e.id, e.ch); return r.ok && who(t.who, e.player, you) ? { ...it, that: e.player } : null; }
       case 'level': return e.id === c.id && e.level === t.level ? { ...it } : null;
       case 'exploits': return e.id === c.id ? { ...it } : null;
@@ -138,6 +138,7 @@ export const triggerMethods = {
       if (e.type === 'gainLife') this.count(e.player, 'lifeGained', e.amount); if (e.type === 'loseLife') this.count(e.player, 'lifeLost', e.amount);
       if (e.type === 'tokenMade') this.count(e.player, 'tokens'); if (e.type === 'attacks') e.nth = this.count('a' + e.id, 'attacks');
       if (e.type === 'youAttack') { this.count(e.player, 'attacked'); this.count(e.player, 'attackers', e.ids.length); }
+      if (e.type === 'damagedPlayer') { this.count(e.player, 'hurt', e.amount); if (e.combat) { this.count('all', 'hits'); (this.s.did.all.hitBy ||= []).push({ by: e.ch.controller, subs: e.ch.subtypes || [], all: !!e.ch.allTypes, commander: !!e.ch.commander }); } }
       if (e.type === 'targeted') this.count('t' + e.id, 'targeted');
     }
   },
