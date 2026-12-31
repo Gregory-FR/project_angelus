@@ -277,8 +277,14 @@ a card to or from a library. Mana abilities resolve at once, and may be used in 
   The last player's resolve first. This turn order rule is called **APNAP**: active player, non-active player.
 - Killing the source doesn't stop an ability already on the stack (113.7a).
 - "You may pay" is decided on resolution, not when it triggers.
-- **Intervening if.** "When X, **if** Y, do Z" checks Y twice: when it triggers and on resolution. False either time means nothing
-  happens (603.4). An "if" elsewhere in the text is checked only on resolution.
+- **Intervening if** (603.4). "When X, **if** Y, do Z": the "if" comes straight after the trigger. Y is checked **twice**: as X happens, and again on resolution (608.2a).
+  - *False at X:* it never triggers. Nothing goes on the stack, and making Y true in response is impossible, because there is nothing to respond to. At 39 life as your upkeep begins, *Felidar Sovereign* does nothing, even if you gain life in that upkeep.
+  - *True at X, false on resolution:* it does nothing. So the others have one window: answer the trigger by making Y false.
+  - *Only those two moments count.* False in between and true again is fine.
+  - *Several of the same:* two *Ophiomancers* ("if you control no Snakes") both trigger, but the first Snake stops the second.
+  - *A fact about the past can't be undone:* "if it had counters on it", "if you gained life this turn", persist. Responding doesn't help there. But it must be true **before** the step begins: gaining life during the end step is too late.
+  - *Not one of these:* an "if" anywhere else, checked only on resolution (*Thassa's Oracle*: it always triggers); "you may pay. **If you do**"; "unless" (603.5); and part of the trigger itself, like "with power 2 or less enters" (*Mentor of the Meek*), checked only once.
+  - *Test:* is the "if" between the trigger and the effect, right after the comma? Then twice. Otherwise once, at the end.
 - A trigger with a target needs one chosen when it goes on the stack. No legal target, no ability.
 
 **What the ability sees** (603.10). Most triggers look at the game just **after** the event. So if a permanent arrives that removes all abilities, the

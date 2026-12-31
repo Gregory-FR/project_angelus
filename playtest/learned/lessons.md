@@ -27,6 +27,12 @@ The routine: `node tools/learn.mjs` → read `open.md` → pick the *biggest gro
 | **Stop the loop at the best moment.** Leave Yuna untapped: her last tap gives one mana of any colour and one more promise (from the owner) | I described the end state and forgot that she can pay for the finish herself | - |
 | **Is the bonus on the mana, or on the turn?** "If this mana is spent on a creature spell" (106.6) needs that very mana. Yuna's "when you next cast a creature spell this turn" (603.7) doesn't care what pays | the promises are used up by *casting* the creature, not by spending her mana | `deep.test`: Ballista for {0} gets them all |
 
+## About wording
+
+| Lesson | How it showed | Checked in |
+|---|---|---|
+| **Intervening "if"** (603.4): only an "if" straight after the trigger. It is asked twice, as it triggers and as it resolves, and nothing in between counts | asked for by the owner. Two Ophiomancers both trigger and make one Snake; a creature blinked in response shares its name with itself for Guardian Project | `if.test` |
+
 ## About cards (from the owner)
 
 - **Scryfall first, always.** It has the errata and the real text; it is the source of truth for what a card does.

@@ -85,6 +85,7 @@ export const deepConds = [
   R(/^no mana was spent to cast (?:it|that spell)$/i, () => ({ c: 'noMana' })),
   R(/^a creature died under your control this turn$/i, () => ({ c: 'mineDied' })),
   R(/^you chose a creature other than ~ as your ring-bearer$/i, () => ({ c: 'ringOther' })),
+  R(/^(?:it|that creature) doesn't have the same name as another creature you control or a creature card in your graveyard$/i, () => ({ c: 'freshName' })),
   R(/^you (don't )?control a ring-bearer$/i, m => ({ c: 'ringMine', not: !!m[1] })),
   R(/^~ is your ring-bearer$/i, () => ({ c: 'ringSelf' })),
   R(/^the ring has tempted you (two|three|four) or more times this game$/i, m => ({ c: 'ringTimes', n: toNumber(m[1]) })),
@@ -197,6 +198,7 @@ export const deepSteps = {
       case 'noMana': { const x = this.obj(ctx.it?.[0]); return !!x && !(x.paidMana || []).length; }
       case 'mineDied': return this.didThis(ctx.you, 'creatureDied') > 0;
       case 'ringOther': { const b = ctx.it?.[0]; return b != null && b !== ctx.self; } // the creature chosen that time
+      case 'freshName': { const id = ctx.it?.[0], v = this.field().get(id) || this.s.lki[id], names = c => c?.names || (c?.name && !c.faceDown ? [c.name] : []), mine = v?.faceDown ? [] : names(v), like = c => c.types.includes('creature') && names(c).some(n => mine.includes(n)); return ![...this.field().values()].some(c => c.id !== id && c.controller === ctx.you && like(c)) && !this.player(ctx.you).graveyard.some(i => like(this.ch(i))); } // a card that has left and come back is another object (400.7)
       case 'ringMine': return (this.ringBearer(ctx.you) != null) !== !!c.not;
       case 'ringSelf': return this.ringBearer(ctx.you) === ctx.self;
       case 'ringTimes': return (this.player(ctx.you).ring || 0) >= c.n;
