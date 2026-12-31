@@ -35,3 +35,6 @@ test('a card the camera missed for a moment did not come in again', () => {
   const all = [c('Wall of Omens'), c('Plains'), c('Soul Warden', 1)], less = [c('Plains'), c('Soul Warden', 1)], f = l => pic(l, [20, 20], { blurry: true }); assert.deepEqual(told(row([f(all), f(less), f(less), f(all)], find)), []);
 });
 test('a creature far too dear for these lands was put there, not cast', () => { const r = spot(pic([c('Island')], [20, 20]), pic([c('Island'), c('Emrakul, the Aeons Torn')], [20, 20]), find); assert.deepEqual(told([r]), []); });
+test('a creature cast in answer to a spell is there before the spell does its thing', () => {
+  const L = [c('Mountain', 0), c('Swamp', 1), c('Forest', 2)], orc = c('Orcish Bowmasters', 1), army = c('Orc Army Token', 1, { token: true, types: ['creature'], subtypes: ['Orc', 'Army'], pt: [0, 0], counters: undefined }), r = spot(pic(L, [40, 40, 40], { blurry: true }), pic([...L, orc, army], [33, 40, 32], { blurry: true, played: [{ name: 'Wheel of Fortune', who: 0 }] }), find); assert.equal(r.triggers[0]?.name, 'Orcish Bowmasters'); assert.equal(r.triggers[0].times, 15);
+});

@@ -132,6 +132,7 @@ export function spot(before, after, find, { most = 90, said = [] } = {}) {
   for (let going = true; going && tries < most;) {
     going = false; const s = best.story, next = [];
     for (const t of s) if (!['attack', 'mana'].includes(t.do) && (t.do !== 'step' || t.guess)) { next.push(s.filter(x => x !== t)); if (t.swap) next.push([...s.filter(x => x !== t), t.swap]); }
+    for (const t of s) if (t.do === 'cast' && t.i === -1) next.push(s.map(x => x === t ? { ...t, i: 1 } : x)); // something else came in answer to it, and was there first
     const useful = parts.filter(t => !s.includes(t)); for (const t of useful) next.push([...s.filter(x => !(t.alt && (x.alt === t.alt && t.alt !== 'attack' || t.alt === 'attack' && x.do === 'attack' && x.who === t.who))), t]);
     best.r.seen.life.forEach((l, i) => { const d = after.life[i] - l; if (d) { const old = s.find(x => x.do === 'life' && x.who === i); next.push([...s.filter(x => x !== old), { do: 'life', who: i, n: (old?.n || 0) + d }]); } });
     let win = null; for (const c of next) { if (tries >= most) break; const v = look1(c); if (v.cost < (win || best).cost - 1e-9) win = v; } if (win) { best = win; going = true; }
