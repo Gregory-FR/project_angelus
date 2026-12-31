@@ -43,7 +43,9 @@ if __name__ == "__main__":
             X, y, w = [np.concatenate(z) for z in zip(*ex.map(rows, train))]; b = fit(X, y, w); json.dump({"about": f"learned from {len(train)} practice talks", "names": finder.FEATURES, "weights": [round(float(v), 4) for v in b]}, open(here / f"learned-{sys.argv[2]}.json", "w")); print(f"{len(y)} examples, {int(y.sum())} real")
     with ProcessPoolExecutor(4) as ex: res = list(ex.map(test, held))
     for kind in [k for k in ("deck", "part", "none") if k in res[0]]:
-        t = np.sum([r[kind] for r in res], 0); print(f"{kind}: {t[0]} names; {t[1] / t[0]:.0%} found, {t[2] / t[0]:.0%} with a question mark, {1 - (t[1] + t[2]) / t[0]:.0%} missed; wrong {t[3]}, wrong with a question mark {t[4]}")
+        some = [r[kind] for r in res if kind in r]
+        if not some: continue
+        t = np.sum(some, 0); print(f"{kind}: {t[0]} names; {t[1] / t[0]:.0%} found, {t[2] / t[0]:.0%} with a question mark, {1 - (t[1] + t[2]) / t[0]:.0%} missed; wrong {t[3]}, wrong with a question mark {t[4]}")
         if "--show" in sys.argv:
             for r in res[:12]:
                 for m in r[kind + "x"][0]: print("     missed", *m, sep=" | ")
