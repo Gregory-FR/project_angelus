@@ -94,7 +94,7 @@ def read(path, strict=True):
         if not t or t.startswith("#"): continue
         try:
             if "|" not in t:
-                m = re.fullmatch(r"(video|deck|approved|usual|size|background|heard by|frame|players|life)\s*:\s*(.*)", t, re.I)
+                m = re.fullmatch(r"(video|deck|approved|usual|size|background|heard by|frame|players|life|sounds)\s*:\s*(.*)", t, re.I)
                 if not m: raise Mistake("I can't read this line. It needs: time | card | direction")
                 head[m[1].lower()] = re.sub(r"\s+#.*$", "", m[2]).strip(); continue
             p = [x.strip() for x in t.split("|")]; p += [""] * (4 - len(p)); name = p[1]
@@ -110,6 +110,7 @@ def read(path, strict=True):
     if head.get("size") and not re.fullmatch(r"\d+\s*x\s*\d+", head["size"]): bad.append("'size' should look like 1920x1080.")
     if head.get("frame", "none").lower() not in ("none", "full", "wide", "margin"): bad.append("'frame' can be full, wide, margin or none.")
     if head.get("life") and not head["life"].isdigit(): bad.append("'life' above should be a number.")
+    if head.get("sounds", "no").lower() not in ("yes", "no"): bad.append("'sounds' can be yes or no.")
     if strict and bad: raise Mistake("\n".join(bad))
     for k in ("video", "deck", "background"):
         if head.get(k): head[k] = os.path.normpath(os.path.join(folder, head[k]))

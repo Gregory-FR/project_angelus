@@ -97,14 +97,14 @@ def plan(s, info):
 
 def game(s, info, W2, H2):
     """The frame of a game as a list of pictures in screen dots: {pic, x, y, from, to, move}. Life totals first, then bars."""
-    head = s["head"]; kind = head.get("frame", "none").lower(); who = script.players(head); k = W2 / 1920; fx, fy, fw, fh, home = overlay.FRAMES[kind]; out = []; ky = H2 / 1080
+    head = s["head"]; kind = head.get("frame", "none").lower(); who = script.players(head); k = W2 / 1920; fx, fy, fw, fh, home = overlay.FRAMES[kind]; out = []; ky = H2 / 1080; hits, where, lit = {}, {}, []
     if kind != "none":
         spots = [(fx + (14 if kind != "wide" else 40), 4, False), (fx + fw - (14 if kind != "wide" else 40), 4, True), (fx + (14 if kind != "wide" else 40), 976, False), (fx + fw - (14 if kind != "wide" else 40), 976, True)]; spots = [spots[0], spots[2]] if len(who) == 2 else spots
         for (name, colour, life), (x, y, right) in zip(who, spots):
-            steps, now = [(0.0, life, None)], life
+            steps, now = [(0.0, life, None)], life; hits.setdefault(name, []); where[name] = ((x + (-34 if right else 34)) * k, (y + 50) * ky)
             for c in s["cues"]:
                 for n, how, v in c["do"].get("life", ()):
-                    if n == name: new = now + v if how == "change" else v; d = new - now; now = new; steps.append((c["time"], now, d or None))
+                    if n == name: new = now + v if how == "change" else v; d = new - now; now = new; steps.append((c["time"], now, d or None)); hits[name].append((c["time"], d))
             for i, (t, v, d) in enumerate(steps):
                 end = steps[i + 1][0] if i + 1 < len(steps) else info["long"]; cut = min(end, t + 2.6) if d else t
                 for a, b, dd in ((t, cut, d), (cut, end, None)):
@@ -113,13 +113,22 @@ def game(s, info, W2, H2):
     for c in s["cues"]:
         if not c["do"].get("bar") or c["do"].get("skip"): continue
         d = c["do"]; a = max(0, c["time"] + d.get("shift", 0)); b = min(info["long"], d["until"] if isinstance(d.get("until"), float) else a + d.get("long", 4)); side = home if "at" not in d or .4 < d["at"][0] < .6 else "left" if d["at"][0] < .5 else "right"; half = "" if "at" not in d or d.get("exact") or .4 < d["at"][1] < .6 else "top" if d["at"][1] < .5 else "bottom"; live = [x for x in live if x[1] > a + .3]; slot = next(i for i in range(9) if (side, half, i) not in [x[0] for x in live]); live.append(((side, half, slot), b)); pic, stand = art(c["card"], bool(cards.find(c["card"]))) if c["card"] else (None, False)
-        y = {"top": fy + 34, "bottom": fy + fh - 166}.get(half) if half else d["at"][1] * 1080 if "at" in d else (fy + 90 if side == "right" else fy + fh * .68); y += slot * 142 * (1 if half == "top" or not half and side == "right" else -1); many = d.get("copies", 1); count = many > 1 and d.get("over", 0) > 0; pic = overlay.bar(c["card"] or d.get("text", ""), d.get("text", "") if c["card"] else "", colours, pic, many, side, k, count); wide, tall = overlay.size(pic)
-        out.append({"pic": pic, "x": (1920 if side == "right" else 0) * k, "y": y * ky, "anchor": side, "from": a, "to": b, "move": "bar", "line": c["line"], "stand": c["card"] if stand else None, "wide": wide})
+        y = {"top": fy + 34, "bottom": fy + fh - 166}.get(half) if half else d["at"][1] * 1080 if "at" in d else (fy + 90 if side == "right" else fy + fh * .68); y += slot * 142 * (1 if half == "top" or not half and side == "right" else -1); many = d.get("copies", 1); count = many > 1 and d.get("over", 0) > 0; words = d.get("text", "") if c["card"] else ""; face = pic; pic = overlay.bar(c["card"] or d.get("text", ""), words, colours, pic, many, side, k, count); wide, tall = overlay.size(pic)
+        at = [a + .15 + d["over"] * i / (many - 1) for i in range(many)] if count else [a]; a = max(0, a - .55) if any(a - .2 < t < a + .5 for l in hits.values() for t, _ in l) else a; body = {"x": (1920 if side == "right" else 0) * k, "y": y * ky, "anchor": side, "move": "bar", "start": a, "end": b, "line": c["line"], "stand": c["card"] if stand else None, "wide": wide}
+        if count and c["card"] and overlay.grow(words, 1, many) != words:  # the words count along with the number
+            for i, t in enumerate(at):
+                if t < b: q = overlay.bar(c["card"], overlay.grow(words, i + 1, many), colours, face, many, side, k, True, wide); out.append({**body, "pic": q, "from": a if i == 0 else t, "to": min(b, at[i + 1]) if i + 1 < many else b})
+        else: out.append({**body, "pic": pic, "from": a, "to": b})
+        lit.append((a, b, (1920 * k - wide if side == "right" else wide), y * ky + tall / 2, words))
         if count:
-            at = [a + .15 + d["over"] * i / (many - 1) for i in range(many)]
             for i, t in enumerate(at):
                 end = at[i + 1] if i + 1 < many else b
                 if t < b - .1: q = overlay.count(i + 1, k); w, h = overlay.size(q); out.append({"pic": q, "x": (1920 if side == "right" else wide / k) * k - 26 * k - w / 2, "y": y * ky + tall / 2, "anchor": side, "from": t, "to": min(end, b), "move": "badge", "start": a, "end": b, "wide": wide, "w": w, "h": h})
+    for name, l in hits.items():  # a light flies from the bar to every life total it changes
+        for t, d in l:
+            verb = re.compile(rf"\b{re.escape(name)}\b[^.]*\b" + ("gains?" if d > 0 else "loses?") + r"\b"); src = next((b for b in reversed(lit) if b[0] - .1 <= t <= b[1] and verb.search(b[4])), None)
+            if src and d:
+                x1, y1 = where[name]; out.append({"pic": overlay.comet(d > 0, x1 - src[2], y1 - src[3], k), "x": src[2], "y": src[3], "x1": x1, "y1": y1, "from": max(0, t - .4), "to": t + .06, "move": "fly", "anchor": "left"})
     return out, tuple(round(v * f / 2) * 2 for v, f in ((fx, k), (fy, ky), (fw, k), (fh, ky)))
 
 
@@ -140,7 +149,8 @@ def make(s, out, height=None, fps=None, test=False):
         a, long = o["from"], o["to"] - o["from"]; lbl = f"g{i}"; args += ["-loop", "1", "-framerate", f"{fps:.5g}", "-t", f"{long:.3f}", "-i", o["pic"]]; f = f"[{n}:v]format=rgba"; n += 1; stand |= {o["stand"]} - {None} if o.get("stand") else set()
         if o["move"] in ("bump", "badge"): z = f"(1+{.22 if o['move'] == 'bump' else .5}*sin(PI*min(1,t/{.45 if o['move'] == 'bump' else .3})))"; f += f",scale=w='2*trunc(iw*{z}/2)':h='2*trunc(ih*{z}/2)':eval=frame"
         g.append(f + f",setpts=PTS+{a:.3f}/TB[f{i}]"); x = f"{o['x']:.1f}" + ("-w" if o["anchor"] == "right" else ""); y = f"{o['y']:.1f}" + (f"-(h-{100 * W2 / 1920:.1f})/2" if o["move"] == "bump" else "")
-        if o["move"] == "bar": e = f"(pow(max(0,1-(t-{a:.3f})/0.5),3)+pow(max(0,1-({o['to']:.3f}-t)/0.35),2))"; x += f"{'+' if o['anchor'] == 'right' else '-'}w*min(1,{e})"
+        if o["move"] == "fly": u = f"pow(clip((t-{a:.3f})/{long:.3f},0,1),1.5)"; x = f"{o['x']:.1f}+({o['x1'] - o['x']:.1f})*{u}-w/2"; y = f"{o['y']:.1f}+({o['y1'] - o['y']:.1f})*{u}-h/2"
+        if o["move"] == "bar": e = f"(pow(max(0,1-(t-{o['start']:.3f})/0.5),3)+pow(max(0,1-({o['end']:.3f}-t)/0.35),2))"; x += f"{'+' if o['anchor'] == 'right' else '-'}w*min(1,{e})"
         if o["move"] == "badge": e = f"(pow(max(0,1-(t-{o['start']:.3f})/0.5),3)+pow(max(0,1-({o['end']:.3f}-t)/0.35),2))"; x = f"{o['x']:.1f}-w/2{'+' if o['anchor'] == 'right' else '-'}{o['wide']}*min(1,{e})"; y = f"{o['y']:.1f}-h/2"
         g.append(f"[{last}][f{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:enable='between(t,{a:.3f},{o['to'] - .001:.3f})'[{lbl}]"); last = lbl
     for i, o in enumerate(items):
@@ -159,8 +169,16 @@ def make(s, out, height=None, fps=None, test=False):
         if mv == "drop": y += f"-{(o['y'] + o['h'] / 2) * FH:.1f}*{ease}"
         g.append(f"[{last}][c{i}]overlay=x='{x}':y='{y}':eval=frame:eof_action=pass:{en}[{lbl}]"); last = lbl
     if test: fs = max(12, H2 // 22); g.append(f"[{last}]drawtext=text='TEST  %{{pts\\:hms}}':fontsize={fs}:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=5:x=(w-text_w)/2:y=6[end]"); last = "end"
+    tone = "0:a:0" if info["sound"] else None
+    if s["head"].get("sounds", "").lower() == "yes":  # little sounds under the voice; they step back while somebody talks
+        import effects
+        heard = effects.heard(s["cues"])
+        if heard:
+            wav = os.path.join(tmp, "fx.wav"); effects.track(heard, info["long"], wav, min(.6, max(.04, effects.level(s["head"]["video"]) * 2.4)) if tone else .3); args += ["-i", wav]
+            if tone: g.append(f"[0:a:0]aresample=48000,asplit[va][vb];[{n}:a][vb]sidechaincompress=threshold=0.03:ratio=3:attack=15:release=250[fx];[va][fx]amix=inputs=2:duration=first:normalize=0,alimiter=limit=0.95[snd]"); tone = "[snd]"
+            else: tone = f"{n}:a:0"
     gf = os.path.join(tmp, "graph.txt"); save(gf, ";\n".join(g)); os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True); q = ["-preset", "ultrafast", "-crf", "33", "-c:a", "aac", "-b:a", "64k"] if test else ["-preset", "slow", "-crf", "17", "-c:a", "aac", "-b:a", "256k"]
-    run([*args, "-filter_complex_script", gf, "-map", f"[{last}]", *(["-map", "0:a:0"] if info["sound"] else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", *q, "-t", f"{info['long']:.3f}", "-movflags", "+faststart", out], "Making the video"); return items + [f for f in framed if f['move'] == 'bar'], sorted(stand)
+    run([*args, "-filter_complex_script", gf, "-map", f"[{last}]", *(["-map", tone] if tone else []), "-c:v", "libx264", "-pix_fmt", "yuv420p", *q, "-t", f"{info['long']:.3f}", "-movflags", "+faststart", out], "Making the video"); return items + [f for f in framed if f['move'] == 'bar'], sorted(stand)
 
 
 def stills(s, video, out, most=24):

@@ -31,7 +31,9 @@ def speak(lines, out):
         gap = max(.25, l.get("pause", .25)); times.append((round(at / RATE, 2), round((at + n) / RATE, 2))); at += n + int(gap * RATE); data.append(b"\0\0" * int(gap * RATE))
     data.append(b"\0\0" * RATE * 2)
     with wave.open(out, "wb") as w: w.setnchannels(1); w.setsampwidth(2); w.setframerate(RATE); w.writeframes(b"".join(data))
-    return times
+    # as loud as other videos (-16 LUFS, no peak over -1.5 dB)
+    m = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", out, "-af", "ebur128=framelog=quiet", "-f", "null", "-"], capture_output=True, text=True).stderr; now = float(re.findall(r"I:\s+(-?[\d.]+) LUFS", m)[-1])
+    run("ffmpeg", "-y", "-i", out, "-af", f"volume={-16 - now:.2f}dB,alimiter=limit=0.84:level=false:attack=3:release=60", "-ar", str(RATE), "-ac", "1", out + ".loud.wav"); os.replace(out + ".loud.wav", out); return times
 
 
 if __name__ == "__main__":

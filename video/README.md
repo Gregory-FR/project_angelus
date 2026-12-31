@@ -44,3 +44,10 @@ what tells a real mention from chance. What players say, such as "Bolt", is in `
 
 `practice.py` writes random Magic talk, has computer voices say it, and scores what was heard. `learn.py FOLDER` learns from such talks and is tested on others that it
 didn't learn from. Tests: `python3 -m unittest discover -s video/tests`.
+
+## Lights and sounds
+
+- When a bar says who gains or loses life and a `life` line changes that total at the same moment, a light flies from the bar to the number: green for gaining, red for losing.
+- With `x4 over 2s`, the words count along with the number: "loses 1 life", "loses 2 life" and so on.
+- `sounds: yes` at the top of the script adds small sounds made by the tool itself (`effects.py`): a bell that climbs with every gain, a thump for a loss, a breath as a bar slides in.
+  They follow how loud the voice is and step back while somebody talks.

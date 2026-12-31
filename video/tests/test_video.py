@@ -1,7 +1,7 @@
 """python3 -m unittest discover -s video/tests   (needs FFmpeg; no internet)"""
 import os, subprocess, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
-import angelus, cards, render, script
+import angelus, cards, effects, overlay, render, script
 try: import finder, sounds; finder.english(); LISTEN = True
 except Exception: LISTEN = False
 HEAD = "video: t.mp4\nusual: pop right medium for 3s\napproved: no\n"
@@ -41,6 +41,15 @@ class Plan(Base):
     def test_cascade(self):
         for n in (2, 5, 13, 40): o = self.plan(f"0:01 | Goblin token | cascade x{n} for 4s\n"); self.assertEqual(len(o), n); self.assertTrue(all(0 <= x["x"] - x["w"] / 2 and x["x"] + x["w"] / 2 <= 1 for x in o)); self.assertLess(o[-1]["from"], 3)
     def test_until_beats_the_usual_length(self): self.assertEqual(self.plan("0:01 | Shock | until 0:09\n")[0]["to"], 9); self.assertEqual(self.plan("0:01 | Shock | until next left\n0:07 | Opt | show\n")[0]["to"], 7)
+
+
+class Effects(Base):
+    def test_bells_climb_and_losses_thump(self):
+        c = script.read(self.put("0:01 | life | Ana +1, Ben +1\n0:02 | life | Ana +1\n0:03 | life | Ben -4\n0:09 | life | Ana +1\n", HEAD + "players: Ana, Ben\n"))["cues"]
+        self.assertEqual(effects.heard(c), [(1, "bell", 0), (2, "bell", 1), (3, "thump", 4), (9, "bell", 0)])
+    def test_words_count_along(self): self.assertEqual([overlay.grow("Ana loses 4 life", i, 4) for i in (1, 2, 4)], ["Ana loses 1 life", "Ana loses 2 life", "Ana loses 4 life"]); self.assertEqual(overlay.grow("Ben makes 3 tokens", 1, 2), "Ben makes 3 tokens")
+    def test_a_light_flies_only_where_the_bar_says(self):
+        s = script.read(self.put('0:05 | Shock | bar top left text "Ana loses 2 life"\n0:05 | life | Ana -2, Ben -1\n', HEAD + "frame: full\nplayers: Ana gold 20, Ben red 20\n")); fly = [x for x in render.game(s, {"long": 20, "video": True}, 960, 540)[0] if x["move"] == "fly"]; self.assertEqual(len(fly), 1)
 
 
 class Video(Base):
