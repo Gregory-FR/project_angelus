@@ -1,0 +1,3 @@
+#!/bin/sh
+# From a made-up film to its test video, using only what can be seen and heard: chain/auto.sh NAME...
+B=../bb; PY=../venv/bin/python; for s in "$@"; do node playtest/spot/film.mjs $B/$s.seen.json --camera --out $B/$s.found.json | tail -1; $PY chain/draft.py $B/$s-hd.mp4 $B/$s.table.json $B/$s.found.json $B/$s-auto.txt && $PY video/angelus.py test $B/$s-auto.txt | head -1; done

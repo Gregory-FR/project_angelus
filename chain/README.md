@@ -21,3 +21,12 @@ All 56 triggers were found and none were made up.
 all 21 triggers found. Dark lands still get lost there in other films.
 
 There are still no hands, sleeves with glare or moving cameras in these films. Real ones are harder.
+
+## The first version of the script, by itself
+
+```
+node playtest/spot/film.mjs seen.json --camera --out found.json
+python3 chain/draft.py film.mp4 table.json found.json script.txt       # then video/angelus.py test script.txt
+```
+
+`draft.py` listens to the film for cards to show, and turns the triggers into bars with life totals that move along. Nothing in it is approved: you read it, change it, and watch the test first.

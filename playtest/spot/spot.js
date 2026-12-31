@@ -68,6 +68,19 @@ function play(f, story, find, want) {
   if (!f.grave) for (const l of g.s.log.slice(start)) { const m = l.rule === '603.3d' && l.text.match(/^(.+)'s ability has no legal target/), c = m && find(m[1]), a = c && makeDefs(c)[0].abilities.find(a => a.kind === 'triggered' && /graveyard/.test(a.text) && a.effect?.targets.length), who = m && [...g.field().values()].find(x => x.name === m[1])?.controller; if (a) log.push({ player: who ?? null, text: `${m[1]} triggers: ${a.text.replaceAll('~', m[1])}`, cause: 'it seems' }); }
   return { g, seen, triggers: log.map(l => ({ who: l.player, name: l.text.slice(0, l.text.indexOf(' triggers: ')), text: l.text.slice(l.text.indexOf(' triggers: ') + 11), cause: l.cause })) };
 }
+/** What each trigger did in all, read from the game's log: life for every player, tokens made, counters put on what, cards drawn. */
+function effects(g, list, P) {
+  let now = null, turn = 0; for (const t of list) t.did = { life: Array(P).fill(0), tokens: {}, counters: {}, draws: Array(P).fill(0) };
+  for (const l of g.s.log) {
+    let m; if ((m = l.text.match(/^(.+)'s ability resolves\.$/))) { now = list.find(t => t.name === m[1]) || null; if (now) now.did.order ??= turn++; continue; } if (/ resolves\.$| casts |^Turn /.test(l.text)) { now = null; continue; } if (!now) continue;
+    if ((m = l.text.match(/^P(\d+) (loses|gains) (\d+) life/))) now.did.life[+m[1]] += (m[2] === 'gains' ? 1 : -1) * +m[3];
+    else if ((m = l.text.match(/ deals (\d+) (?:combat )?damage to P(\d+)\b/))) now.did.life[+m[2]] -= +m[1];
+    else if ((m = l.text.match(/^P\d+ makes (?:an? |(\d+) )(.+?)s?(?: \(.*)?\.$/))) now.did.tokens[m[2]] = (now.did.tokens[m[2]] || 0) + +(m[1] || 1);
+    else if ((m = l.text.match(/^(.+) gets (\d+) (\S+) counters?\.$/))) (now.did.counters[m[3]] ||= {})[m[1]] = (now.did.counters[m[3]][m[1]] || 0) + +m[2];
+    else if ((m = l.text.match(/^P(\d+) draws (?:a card|(\d+))/))) now.did.draws[+m[1]] += +(m[2] || 1);
+  }
+  list.sort((a, b) => (a.did.order ?? 99) - (b.did.order ?? 99)); // the first to resolve comes first
+}
 /** How far apart two pictures are. */
 function apart(a, b) {
   let d = 0; const x = a.cards.map(key), y = b.cards.map(key); d += more(x, y).length + more(y, x).length;
@@ -113,7 +126,8 @@ export function spot(before, after, find, { most = 90, said = [] } = {}) {
     let win = null; for (const c of next) { if (tries >= most) break; const v = look1(c); if (v.cost < (win || best).cost - 1e-9) win = v; } if (win) { best = win; going = true; }
   }
   const m = new Map(); for (const t of best.r.triggers) { const k = `${t.name}|${t.who}|${t.text}`; m.has(k) ? m.get(k).times++ : m.set(k, { ...t, times: 1 }); }
-  return { story: best.story.map(({ swap, ...t }) => t), triggers: [...m.values()], left: apart(best.r.seen, after), cost: best.cost, tries, seen: best.r.seen };
+  const list = [...m.values()]; effects(best.r.g, list, P);
+  return { story: best.story.map(({ swap, ...t }) => t), triggers: list, left: apart(best.r.seen, after), cost: best.cost, tries, seen: best.r.seen };
 }
 
 /** Goes through a film picture by picture and remembers who attacked this turn. next(frame) -> what spot() says, or null for the first. */
