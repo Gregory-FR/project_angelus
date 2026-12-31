@@ -9,7 +9,7 @@ export default {
   ],
   lines: [
     ['me', "Never accept a present in a game of Commander."],
-    ['me', "I have Repercussion. When a creature is dealt damage, its controller takes the same damage."],
+    ['me', "I have Repercussion. When a creature is dealt damage, its controller takes the same damage.", null, .25, ['Repercussion | pop right big for 3s', 'Repercussion | bar bottom left text "Damage to your creature is damage to you" for 4s late 3.2s']],
     ['me', "And I have Blasphemous Act. Thirteen damage to each creature. You see where this is going."],
     ['me', "Ben has three creatures. That is thirty nine damage. He is on thirty eight. Dee has two. Twenty six. Dee is on twenty five."],
     ['me', "I have no creatures. So I take nothing. It is perfect. I cast it.", t => t.cast('Blasphemous Act')],
@@ -19,8 +19,9 @@ export default {
     ['me', "Aw. That is so sweet, I say. And then I stop saying things."],
     ['me', "Thirteen damage to each creature. Each creature.", t => t.step('some', 1)],
     ['me', "All the triggers are mine, so I choose the order. Ben goes first. Thirty nine.", t => t.step('some', 3)],
-    ['me', "Then Dee. Twenty six.", t => t.step('some', 2)],
-    ['me', "And then there is one trigger left. It has my ghost on it. I am on thirteen.", t => t.step('all')],
+    ['me', "Then Dee. Twenty six.", t => t.step('some', 2), 1.3],
+    ['me', "And then there is one trigger left. It has my ghost on it. I am on thirteen."],
+    ['me', "Boo.", t => t.step('all'), 1.2],
     ['me', "Cal won a four player game with one land. He did not even untap it."],
   ],
 };

@@ -15,7 +15,7 @@ export default {
     ['me', "So Ben counts my horses. Then he looks at my life total. Then he counts them again."],
     ['me', "He taps both lands. Rakdos Charm.", t => { t.pass(); t.cast('Rakdos Charm', 'Each creature'); }],
     ['me', "It is a small card with three choices. I have never seen anybody pick the third one."],
-    ['me', "Each creature deals one damage to its controller."],
+    ['me', "Each creature deals one damage to its controller.", null, .25, 'Rakdos Charm | bar top left text "Each creature deals 1 damage to its controller" for 4.5s'],
     ['me', "Twenty three horses turn around, and look at me.", t => t.step('all'), 1.4],
     ['me', "One each. Twenty three damage. Twenty three life."],
     ['me', "People say, you should have had one more life. I did the math. That is just one more horse."],

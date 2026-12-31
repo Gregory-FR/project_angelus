@@ -16,6 +16,40 @@ def happened(a, b, who):
     return life, up, new
 
 
+def moved(f, g, P, spell=None):
+    """Cards that came, went or changed hands between two moments, and who lost or won, in words"""
+    old = {c["id"]: c for c in f["cards"]}; new = {c["id"]: c for c in g["cards"]}; say = []; dead = {x["name"] for q in g["graves"] for x in q}; out = [i for i, (x, y) in enumerate(zip(f["lost"], g["lost"])) if y and not x]
+    for i, p in enumerate(P):
+        came = [c for k, c in new.items() if k not in old and c["who"] == i and not c["token"] and c["name"] != spell]; back = [c["name"] for c in came if c["name"] in film_seen(P, c["name"])]; fresh = [c["name"] for c in came if c["name"] not in back]
+        if back: say.append(f"{names(back)} {'returns' if len(back) == 1 else 'return'}")
+        if fresh: say.append(f"{p} puts in {names(fresh)}" if spell else f"{p} finds {names(fresh)}")
+        took = [c for k, c in new.items() if k in old and old[k]["who"] != i and c["who"] == i]
+        if took: say.append(f"{p} takes {took[0]['name'] if len(took) == 1 else f'{len(took)} cards'}")
+        gone = [c for k, c in old.items() if k not in new and c["who"] == i and i not in out and not c["land"]]; die = [c for c in gone if c["token"] and c["creature"] or c["name"] in dead]; away = [c["name"] for c in gone if c not in die and not c["token"]]
+        if die: say.append(f"{p} loses {min(die, key=lambda c: c['name'])['name'] if len(die) == 1 else f'{len(die)} creatures' if all(c['creature'] for c in die) else f'{len(die)} cards'}")
+        if len(away) == 1: say.append(f"{away[0]} is gone")
+    if g.get("won") is not None: return say + [f"{P[g['won']]} wins the game"]
+    return say + [f"{P[i]} loses the game" for i in out]
+
+
+SEEN = {}
+def film_seen(P, name): return SEEN.get("names", ())
+
+
+def spells(film):
+    """One bar for each spell that did something when it resolved"""
+    P = film["players"]; out = []; seen = set()
+    for f, g in zip(film["frames"], film["frames"][1:]):
+        seen |= {c["name"] for c in f["cards"]}; SEEN["names"] = seen
+        if not g.get("did") or not g["did"]["card"]: continue
+        d = g["did"]; say = []; made = collections.Counter(c["who"] for c in g["cards"] if c["token"] and c["id"] not in {x["id"] for x in f["cards"]})
+        for i, n in made.items(): say.append(f"{P[i]} {'makes' if i == d['who'] else 'gets'} {n} token{'s' if n > 1 else ''}")
+        for i, (x, y) in enumerate(zip(f["life"], g["life"])):
+            if x != y: say.append(f"{P[i]} {'loses' if y < x else 'gains'} {abs(y - x)} life")
+        if say or (more := moved(f, g, P, d["name"])): out.append((g["t"], d["name"], 1, ". ".join(say + moved(f, g, P, d["name"])), 3.6, 0, d["who"]))
+    return out
+
+
 def bars(film):
     """Triggers that resolve one after another, put together: one bar for each kind, with how often and what it did in all."""
     F = film["frames"]; P = film["players"]; out = []; run = []
@@ -23,18 +57,20 @@ def bars(film):
         kinds = collections.OrderedDict()
         for f, g in run:
             if g["did"]["card"]: continue
-            k = kinds.setdefault((g["did"]["name"], g["did"]["who"]), {"n": 0, "life": [0] * len(P), "up": set(), "t": g["t"], "last": g["t"], "new": 0, "plus": 0}); life, up, new = happened(f, g, P); k["n"] += 1; k["last"] = g["t"]; k["life"] = [x + y for x, y in zip(k["life"], life)]; k["up"] |= {(c["id"], c["name"]) for c in up}; k["of"] = sum(c["creature"] and c["who"] == up[0]["who"] for c in g["cards"]) if up else k.get("of", 0); k["owner"] = up[0]["who"] if up else None; k["plus"] += bool(up); k["new"] += sum(c["token"] for c in new); k["put"] = k.get("put", []) + [c["name"] for c in new if not c["token"]]
+            k = kinds.setdefault((g["did"]["name"], g["did"]["who"]), {"n": 0, "life": [0] * len(P), "up": set(), "t": g["t"], "last": g["t"], "new": collections.Counter(), "plus": 0}); life, up, new = happened(f, g, P); k["n"] += 1; k["last"] = g["t"]; k["life"] = [x + y for x, y in zip(k["life"], life)]; k["up"] |= {(c["id"], c["name"]) for c in up}; k["of"] = sum(c["creature"] and c["who"] == up[0]["who"] for c in g["cards"]) if up else k.get("of", 0); k["owner"] = up[0]["who"] if up else None; k["plus"] += bool(up); k["new"] += collections.Counter(c["who"] for c in new if c["token"]); k["more"] = k.get("more", []) + moved(f, g, P)
         for (name, who), k in kinds.items():
             bits = collections.defaultdict(list)
             for i, d in enumerate(k["life"]):
                 if d: bits[d].append(P[i])
             say = [f"{names(v)} {'loses' if len(v) == 1 else 'lose'} {-d} life" for d, v in sorted(bits.items()) if d < 0] + [f"{names(v)} {'gains' if len(v) == 1 else 'gain'} {d} life" for d, v in sorted(bits.items()) if d > 0]
             if k["up"]: m = len(k["up"]); say.append(f"{k['plus']} counter{'s' if k['plus'] > 1 else ''} on " + (min(k["up"])[1].replace(" Token", "") if m == 1 else f"each of {P[k['owner']]}'s creatures" if m >= k["of"] else f"{m} of {P[k['owner']]}'s creatures"))
-            if k["new"]: say.append(f"{P[who]} makes {k['new']} token{'s' if k['new'] > 1 else ''}")
-            if k.get("put"): say.append(f"{P[who]} finds {names(k['put'])}")
+            for i, m in k["new"].items(): say.append(f"{P[i]} {'makes' if i == who else 'gets'} {m} token{'s' if m > 1 else ''}")
+            say += [x for x in k.get("more", []) if k["n"] == 1 or not x.endswith("the game")]  # with a running count, that would be told too early
             out.append((k["t"], name, k["n"], ". ".join(say), max(3.2, min(12, k["last"] - k["t"] + 2.6)), k["last"] - k["t"], who))
         run.clear()
+    seen = set()
     for f, g in zip(F, F[1:]):
+        seen |= {c["name"] for c in f["cards"]}; SEEN["names"] = set(seen)
         if g.get("did"):
             if run and (g["t"] - run[-1][1]["t"] > 4.5 or g["line"] != run[-1][1]["line"]): close()
             run.append((f, g))
@@ -52,9 +88,13 @@ def lives(film):
 if __name__ == "__main__":
     film = json.loads(pathlib.Path(sys.argv[1]).read_text()); video, out = sys.argv[2:4]; deck = sorted({c["name"] for f in film["frames"] for c in f["cards"] if not c["token"]} | {s["name"] for f in film["frames"] for s in f["stack"]} | {g["name"] for f in film["frames"] for q in f["graves"] for g in q}); deck = [d for d in deck if cards.find(d) and cards.find(d) not in ("Forest", "Island", "Plains", "Swamp", "Mountain", "Wastes")]
     with tempfile.TemporaryDirectory() as d: wav = d + "/a.wav"; listen.audio(video, wav); who = "PocketSphinx"; heard = listen.sphinx(wav, deck)
-    cues = [c for c in finder.find(heard, deck) if c["card"] in deck or c["sure"] < .5]; B = bars(film); lines = []; seen = {}
+    cues = [c for c in finder.find(heard, deck) if c["card"] in deck or c["sure"] < .5]; lines = []; seen = {}
+    B = sorted(bars(film) + spells(film)); mine = []  # what the story itself asks for: a fourth thing on a line, 'Card | directions'
+    for l in film.get("lines", []):
+        for x in l.get("show") or []: name, do = (y.strip() for y in x.split("|")); mine.append((l["from"] + .3, name, l["to"])); lines.append((l["from"] + .3, f'{script.clock(l["from"] + .3)} | {name} | {do} | (from the story)')); seen[name] = l["from"]
+    B = [b for b in B if not any(b[1] == n and a - 1 < b[0] < z + .5 for a, n, z in mine)]
     for c in cues:
-        name = c["card"]; again = name in seen and c["start"] - seen[name] < 25; near = any(b[1] == name and abs(b[0] - c["start"]) < 4 for b in B); do = "skip" if c["sure"] < .5 or again or near else "pop right big for 3s"
+        name = c["card"]; again = name in seen and c["start"] - seen[name] < 25; near = any(b[1] == name and abs(b[0] - c["start"]) < 4 for b in B); do = "skip" if c["sure"] < .5 or again or near or any(n == name and abs(a - c["start"]) < 5 for a, n, z in mine) else "pop right big for 3s"
         if do != "skip": seen[name] = c["start"]
         lines.append((c["start"], f'{script.clock(c["start"])} | {"" if c["sure"] >= .5 else "?"}{name} | {do} | "{c["heard"]}"'))
     for l in film.get("lines", []):  # we wrote the story, so a name the listener missed can still be shown when it's first said

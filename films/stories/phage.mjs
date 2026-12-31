@@ -9,7 +9,7 @@ export default {
   lines: [
     ['me', "This is my favorite card. It has killed exactly one player."],
     ['me', "Phage the Untouchable. If she hits you, you lose the game. Not some life. The game.", null],
-    ['me', "There is one catch. If you did not cast her from your hand, you lose the game."],
+    ['me', "There is one catch. If you did not cast her from your hand, you lose the game.", null, .25, 'Phage the Untouchable | bar bottom left text "Not cast from your hand? You lose the game" for 5s'],
     ['me', "Fine. I have seven Swamps. I cast her from my hand. Like an adult.", t => t.cast('Phage the Untouchable')],
     ['me', "She enters. I do not lose the game. I say that out loud.", t => t.step('all')],
     ['me', "Next turn, somebody dies. Ben and Cal both know it."],

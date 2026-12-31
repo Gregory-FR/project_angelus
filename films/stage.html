@@ -9,9 +9,15 @@
 .c .sl{position:absolute;inset:-3.5% -4.5%;border-radius:4%/3%;background:linear-gradient(150deg,#26282c,#17181b);z-index:-1}
 .c .gl{position:absolute;inset:-3.5% -4.5%;border-radius:4%/3%;background:linear-gradient(115deg,#fff0 30%,#fff2 42%,#fff0 55%)}
 .back{position:absolute;border-radius:7px;background:radial-gradient(ellipse at center,#8a6239 0 18%,#4d2f1a 45%,#2b1a10);border:6px solid #17120e;box-shadow:0 0 0 1px #000,0 1px 0 #ddd8,0 2px 0 #555,0 3px 0 #ccc8,0 4px 0 #555,0 5px 0 #ccc8,2px 9px 14px #000b}
+.c .glow{position:absolute;inset:-3.5% -4.5%;border-radius:5%/4%;box-shadow:0 0 0 4px #ffe9a8,0 0 26px 10px #ffc94d,0 0 70px 26px #ff9c1a99;pointer-events:none}
+#fx{position:absolute;inset:0;pointer-events:none;z-index:200}
+.num{position:absolute;font:800 120px/1 Georgia,serif;color:#ff5548;-webkit-text-stroke:5px #1a0503;paint-order:stroke fill;text-shadow:0 5px 14px #000c;white-space:nowrap}
+.num.up{color:#7ff08d}.num.small{font-size:72px}
+.bit{position:absolute;border-radius:2px}
+.shade{position:absolute;border-radius:14px}
 .die{position:absolute;left:50%;top:40%;width:44px;height:44px;margin:-22px;border-radius:9px;background:linear-gradient(140deg,#fff,#d9d4c8);color:#17181b;font:700 29px/44px Georgia,serif;text-align:center;box-shadow:2px 4px 7px #000b,inset -3px -3px 5px #0003}
 #light{position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse 60% 55% at 38% 28%,#fff3d61f,#0000 70%),radial-gradient(ellipse at 50% 50%,#0000 55%,#0008)}
-</style><div id="wood"></div><div id="mats"></div><div id="t"></div><div id="light"></div>
+</style><div id="wood"></div><div id="mats"></div><div id="t"></div><div id="fx"></div><div id="light"></div>
 <script>
 let F, L, els = new Map(), H = 1080, W = 1920;
 const hash = (s, n = 1) => { let h = 2166136261; for (const c of s + n) h = Math.imul(h ^ c.charCodeAt(0), 16777619); return ((h >>> 0) % 10000) / 10000; };
@@ -28,7 +34,7 @@ function place(f) { // where every card belongs at this moment: Map(key -> pose)
       const step = cw * 1.14, small = c => c.token ? .42 : .3, wide = kinds.reduce((a, k) => a + step + (k.length - 1) * cw * small(k[0]), 0), sq = Math.min(1, room / wide); let x = -Math.min(wide, room) / 2;
       for (const k of kinds) { k.forEach((c, i) => { const px = x + (cw / 2 + i * cw * small(c)) * sq, a = c.attacking ? CH * .42 : 0; out.set('b' + c.id, { x: cx + up * px + (hash(c.name, c.id) - .5) * 5, y: cy + up * (dy - a) + (hash(c.name, c.id + 9) - .5) * 5, r: turn + (c.tapped ? 88 : 0) + (hash(c.name, c.id + 5) - .5) * 5, s: 1, z: 10 + i, c }); }); x += (step + (k.length - 1) * cw * small(k[0])) * sq; }
     };
-    line(front, -mh * .225, mw - cw * 1.7); line(rows[2], mh * .235, mw - cw * 2.6);
+    line(front, -mh * .225, mw - cw * 2.9); line(rows[2], mh * .235, mw - cw * 2.6);
     for (const c of f.cards.filter(c => c.who === p && c.on !== null)) { const h = out.get('b' + c.on); if (h) out.set('b' + c.id, { ...h, y: h.y + up * CH * .2, z: h.z - 1, c }); }
     f.graves[p].forEach((g, i) => out.set('g' + g.id, { x: cx + up * (mw / 2 - cw * .72) + hash(g.name) * 6, y: cy - up * mh * .2 + hash(g.name, 3) * 6, r: turn + (hash(g.name, 7) - .5) * 9, s: .92, z: 1 + i, c: { name: g.name, counters: {} } }));
     if (gone) for (const [k, v] of out) if (v.c.who === p || k[0] === 'g' && f.graves[p].some(g => 'g' + g.id === k)) out.set(k, { ...v, y: v.y + up * H * .7 });
@@ -36,24 +42,54 @@ function place(f) { // where every card belongs at this moment: Map(key -> pose)
   f.stack.filter(s => s.card).forEach((s, i) => out.set('s' + s.id, { x: W / 2 + i * 60, y: H / 2, r: 2, s: 1.45, z: 90 + i, c: { name: s.name, counters: {} } }));
   return out;
 }
+function jump(p, j, w, turn = w) { const d = Math.hypot(j.to[0] - p.x, j.to[1] - p.y) || 1, far = Math.min(.55, 260 / d); p.x += (j.to[0] - p.x) * far * w; p.y += (j.to[1] - p.y) * far * w; p.s *= 1 + .12 * w; p.z += 45; if (j.own) p.r += 180 * turn; }
+/** Numbers, dust and shade: all worked out from the time alone */
+function effects(t, i) {
+  let h = '';
+  for (let n = 1; n <= i; n++) for (const p of K[n].out || []) { const [x, y, w, e] = L[p], a = ease((t - K[n].t - .3) / OUT); h += `<div class="shade" style="left:${x}px;top:${y}px;width:${w}px;height:${e}px;background:rgba(8,8,12,${(.62 * a).toFixed(3)})"></div>`; }
+  if (K[i].f.won != null) { const [x, y, w, e] = L[K[i].f.won], a = ease((t - K[i].t - .3) / OUT); h += `<div class="shade" style="left:${x}px;top:${y}px;width:${w}px;height:${e}px;box-shadow:0 0 0 7px rgba(255,214,102,${a}),0 0 60px 14px rgba(255,190,60,${.7 * a})"></div>`; }
+  for (let n = 1; n <= i; n++) { const k = K[n], a = t - k.t; if (a >= RISE) continue;
+    if (a < DUST) for (const d of k.dust) { const cw = CH * .716; for (let b = 0; b < 34; b++) { const r = m => hash(d.c.name + d.c.id, b * 7 + m), late = r(1) * .35, w = (a - late) / (DUST - .35); if (w <= 0 || w >= 1) continue; const g = 5 + r(2) * 13; h += `<div class="bit" style="left:${(d.x + (r(3) - .5) * cw + (r(4) - .5) * 130 * w).toFixed(1)}px;top:${(d.y + (r(5) - .5) * CH - 90 * w * r(6) + 40 * w * w).toFixed(1)}px;width:${g.toFixed(1)}px;height:${g.toFixed(1)}px;opacity:${(1 - w).toFixed(2)};transform:rotate(${(r(0) * 360 + w * 200) | 0}deg);background:${['#ffb14a', '#ff6a2b', '#7a2a18', '#2b2422'][b % 4]}"></div>`; } }
+    for (const m of k.nums) { const pop = a < .22 ? .4 + .85 * ease(a / .22) : 1.25 - .25 * ease((a - .22) / .2), o = a > RISE - .5 ? (RISE - a) / .5 : 1; if (K.slice(n + 1, i + 1).some(q => q.nums.some(o => Math.hypot(o.x - m.x, o.y - m.y) < 90))) continue; h += `<div class="num${m.up ? ' up' : ''}${m.small ? ' small' : ''}" style="left:${m.x}px;top:${(m.y - 60 * ease(a / RISE)).toFixed(1)}px;opacity:${Math.max(0, o).toFixed(2)};transform:translate(-50%,-50%) scale(${pop.toFixed(3)})">${m.text}</div>`; } }
+  document.getElementById('fx').innerHTML = h;
+}
 let K = []; // moments with poses
 function start(data, pics) {
   F = data; L = SEATS[F.players.length]; CH = F.players.length > 2 ? 208 : 222; F.pics = pics;
   document.getElementById('mats').innerHTML = L.map(([x, y, w, h, t], p) => `<div class="mat" style="left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:${MATS[p]}"></div>` + (() => { const cw = CH * .716, up = t ? -1 : 1, cx = x + w / 2 + up * (w / 2 - cw * .72), cy = y + h / 2 + up * h * .24; return `<div class="back" style="left:${cx - cw / 2}px;top:${cy - CH / 2}px;width:${cw}px;height:${CH}px"></div>`; })()).join('');
   K = F.frames.map(f => ({ t: f.t, f, at: place(f), did: f.did }));
   // a card keeps its element while it moves between zones: match new ones with old ones by name
-  for (let i = 0; i < K.length; i++) { K[i].from = new Map(); if (!i) continue; const old = K[i - 1].at, free = [...old].filter(([k]) => !K[i].at.has(k)); for (const [k, v] of K[i].at) if (old.has(k)) K[i].from.set(k, old.get(k)); else { const j = free.findIndex(([q, o]) => o.c.name === v.c.name); if (j >= 0) K[i].from.set(k, free.splice(j, 1)[0][1]); } K[i].gone = free; }
+  for (let i = 0; i < K.length; i++) { K[i].from = new Map(); if (!i) continue; const old = K[i - 1].at, free = [...old].filter(([k]) => !K[i].at.has(k)); for (const [k, v] of K[i].at) if (old.has(k)) K[i].from.set(k, old.get(k)); else { const j = free.findIndex(([q, o]) => o.c.name === v.c.name); if (j >= 0) K[i].from.set(k, free.splice(j, 1)[0][1]); } K[i].gone = free; } K[0].gone = []; K[0].nums = []; K[0].dust = []; extras();
 }
-const DUR = .5;
+const tokens = k => [...k.at].filter(([key, v]) => v.c.token && !k.from.has(key)).length;
+const DUR = .5, LUNGE = .45, RISE = 1.7, DUST = 1, OUT = .8;
+const home = p => { const [x, y, w, h, turn] = L[p]; return [x + w / 2, y + h / 2 + (turn ? -1 : 1) * h * .3]; }; // where a player sits
+/** What is added to a moment besides cards moving: lunges before it, dust, numbers and shade after it */
+function extras() {
+  for (let i = 1; i < K.length; i++) {
+    const k = K[i], old = K[i - 1], next = K[i + 1]?.t ?? 1e9; k.lunge = new Map(); k.nums = []; k.dust = [];
+    for (const h of k.f.hits || []) { const a = old.at.get('b' + h.from); if (!a || !a.c.creature) continue; const to = /^p/.test(h.to) ? home(+h.to.slice(1)) : old.at.has('b' + h.to) ? [old.at.get('b' + h.to).x, old.at.get('b' + h.to).y] : null; if (to) k.lunge.set('b' + h.from, { to, own: h.to === 'p' + a.c.who }); }
+    k.pre = k.lunge.size ? Math.min([...k.lunge.values()].some(j => j.own) ? 1.3 : LUNGE, (k.t - old.t) * .6) : 0;
+    F.players.forEach((_, p) => { const d = k.f.life[p] - old.f.life[p]; if (d) k.nums.push({ x: L[p][0] + L[p][2] / 2, y: L[p][1] + L[p][3] * .5, text: (d < 0 ? '\u2212' : '+') + Math.abs(d), up: d > 0, small: next - k.t < .9 }); if (k.f.lost[p] && !old.f.lost[p]) k.out = [...(k.out || []), p]; });
+    const per = new Map(); for (const h of k.f.hits || []) if (!/^p/.test(h.to)) per.set(h.to, (per.get(h.to) || 0) + h.n); for (const [id, n] of per) { const a = old.at.get('b' + id); if (a) k.nums.push({ x: a.x, y: a.y, text: '\u2212' + n, small: true }); }
+    for (const [key, v] of k.at) { const a = k.from.get(key); if (key[0] === 'g' && a && a.c.who !== undefined && old.f.cards.some(c => c.id === a.c.id) && !a.c.land) k.dust.push(a); } // from the battlefield to the graveyard
+    for (const [key, v] of k.gone) if (v.c.token && !k.out) k.dust.push(v);
+  }
+}
 /** The times when something moves: [[from, to]] */
-function busy() { const b = K.slice(1).map(k => [k.t, k.t + DUR + .1]); const o = []; for (const x of b) o.length && x[0] <= o.at(-1)[1] ? o.at(-1)[1] = Math.max(o.at(-1)[1], x[1]) : o.push([...x]); return o; }
+function busy() { const b = K.slice(1).map(k => [k.t - k.pre, k.t + (k.nums.length ? RISE : k.dust.length || k.did ? DUST : tokens(k) > 1 ? 1.5 : DUR) + .1]).sort((a, b) => a[0] - b[0]); const o = []; for (const x of b) o.length && x[0] <= o.at(-1)[1] ? o.at(-1)[1] = Math.max(o.at(-1)[1], x[1]) : o.push([...x]); return o; }
 function el(k, c) { let e = els.get(k); if (!e) { e = document.createElement('div'); e.className = 'c'; e.innerHTML = `<div class="sl"></div><img src="${F.pics[c.name] || ''}"><div class="gl"></div>`; e.style.width = CH * .716 + 'px'; e.style.height = CH + 'px'; document.getElementById('t').append(e); els.set(k, e); } return e; }
 function draw(t) {
   let i = 0; while (i + 1 < K.length && K[i + 1].t <= t) i++; const k = K[i], u = i ? (t - k.t) / DUR : 1, live = new Set(), e = ease(u), poses = new Map();
-  for (const [key, v] of k.at) { const a = k.from.get(key); let p; if (!i) p = { ...v, o: 1 }; else if (a) p = { x: lerp(a.x, v.x, e), y: lerp(a.y, v.y, e), r: lerp(a.r, v.r, e), s: lerp(a.s, v.s, e) + (Math.hypot(a.x - v.x, a.y - v.y) > 60 ? .13 * Math.sin(Math.PI * Math.min(1, Math.max(0, u))) : 0), z: v.z + (Math.hypot(a.x - v.x, a.y - v.y) > 60 && u < 1 ? 50 : 0), o: 1 }; else { const from = v.c.who !== undefined ? L[v.c.who] : L[0], up = from[4] ? -1 : 1, late = v.c.token ? hash(v.c.name, v.c.id) * .25 : 0, q = ease(u * 1.25 - late); p = { x: lerp(W / 2 + (from[0] + from[2] / 2 - W / 2) * 1.05, v.x, q), y: lerp(up > 0 ? H + CH : -CH, v.y, q), r: lerp(v.r + 25, v.r, q), s: lerp(1.25, v.s, q), z: 60 + v.z, o: 1 }; } poses.set(key, [p, v]); }
-  if (k.gone && u < 1) for (const [key, v] of k.gone) poses.set(key, [{ ...v, s: v.s * (1 - .3 * e), o: 1 - e }, v]);
-  if (k.did && u < 1) for (const [key, [p, v]] of poses) if (key[0] === 'b' && v.c.name === k.did.name && v.c.who === k.did.who) { p.s *= 1 + .1 * Math.sin(Math.PI * Math.max(0, u)); p.r += 4 * Math.sin(2 * Math.PI * Math.max(0, u)); p.z += 30; break; }
-  for (const [key, [p, v]] of poses) { const x = el(key, v.c), lift = Math.max(0, p.s / v.s - 1) * 90; live.add(key); x.style.cssText = `width:${CH * .716}px;height:${CH}px;opacity:${p.o};z-index:${p.z};transform:translate(${(p.x - CH * .358).toFixed(2)}px,${(p.y - CH / 2).toFixed(2)}px) rotate(${p.r.toFixed(2)}deg) scale(${p.s.toFixed(4)});filter:drop-shadow(${(2 + lift).toFixed(1)}px ${(4 + lift * 1.6).toFixed(1)}px ${(4 + lift).toFixed(1)}px #000a)`; const n = v.c.counters?.['+1/+1'] || 0; let d = x.querySelector('.die'); if (n) { if (!d) { d = document.createElement('div'); d.className = 'die'; x.append(d); } const old = k.from.get(key)?.c.counters?.['+1/+1'] || 0; d.textContent = u < .3 && i ? old || n : n; const pop = old !== n && i && u < 1 ? 1 + .5 * Math.sin(Math.PI * Math.max(0, u)) : 1; d.style.transform = `rotate(${-p.r + (hash(v.c.name, n) - .5) * 30}deg) scale(${pop})`; } else d?.remove(); }
+  for (const [key, v] of k.at) { const a = k.from.get(key); let p; if (!i) p = { ...v, o: 1 }; else if (a) p = { x: lerp(a.x, v.x, e), y: lerp(a.y, v.y, e), r: lerp(a.r, v.r, e), s: lerp(a.s, v.s, e) + (Math.hypot(a.x - v.x, a.y - v.y) > 60 ? .13 * Math.sin(Math.PI * Math.min(1, Math.max(0, u))) : 0), z: v.z + (Math.hypot(a.x - v.x, a.y - v.y) > 60 && u < 1 ? 50 : 0), o: 1 }; else { const from = v.c.who !== undefined ? L[v.c.who] : L[0], up = from[4] ? -1 : 1, q = ease(u * 1.25); if (v.c.token) { const fresh = [...k.at].filter(([q, w]) => w.c.token && !k.from.has(q)), w = (t - k.t - fresh.findIndex(([q]) => q === key) * Math.min(.06, .9 / fresh.length)) / .38, s = w <= 0 ? 0 : w >= 1 ? 1 : 1 - Math.pow(1 - w, 2) * Math.cos(w * 5); p = { ...v, s: v.s * Math.max(.001, s), z: v.z, o: w > 0 ? 1 : 0 }; } else p = { x: lerp(W / 2 + (from[0] + from[2] / 2 - W / 2) * 1.05, v.x, q), y: lerp(up > 0 ? H + CH : -CH, v.y, q), r: lerp(v.r + 25, v.r, q), s: lerp(1.25, v.s, q), z: 60 + v.z, o: 1 }; } poses.set(key, [p, v]); }
+  if (k.gone && u < 1) for (const [key, v] of k.gone) poses.set(key, [v.c.token ? { ...v, o: 0 } : { ...v, s: v.s * (1 + .25 * e), z: v.z + 40, o: 1 - e }, v]);
+  let shine = null; const lit = k.did && i ? Math.min(1, Math.max(0, 1 - (t - k.t - .25) / .75)) : 0; if (lit) for (const z of ['b', 'g']) { if (shine) break; for (const [key, [p, v]] of poses) if (key[0] === z && v.c.name === k.did.name && (z === 'g' ? !k.did.card : v.c.who === k.did.who)) { shine = key; if (z === 'g') p.z += 30; break; } }
+  if (k.did && u < 1) for (const [key, [p, v]] of poses) if (key === shine && key[0] === 'b') { p.s *= 1 + .1 * Math.sin(Math.PI * Math.max(0, u)); p.r += 4 * Math.sin(2 * Math.PI * Math.max(0, u)); p.z += 30; break; }
+  // creatures that deal damage jump at whoever takes it, just before it lands, and come back
+  const nx = K[i + 1]; if (nx?.lunge.size) for (const [key, j] of nx.lunge) { const p = poses.get(key)?.[0], w = (t - nx.t + nx.pre) / nx.pre; const f = j.own ? Math.max(0, (w - .65) / .35) : w; if (p && w > 0) jump(p, j, f * f * (3 - 2 * f), ease(w / .5)); }
+  if (i && k.lunge.size) for (const [key, j] of k.lunge) { const p = poses.get(key)?.[0], w = (t - k.t) / .35; if (p && w < 1 && key[0] === 'b') jump(p, j, 1 - ease(w)); }
+  effects(t, i);
+  for (const [key, [p, v]] of poses) { const x = el(key, v.c), lift = Math.max(0, p.s / v.s - 1) * 90; live.add(key); x.style.cssText = `width:${CH * .716}px;height:${CH}px;opacity:${p.o};z-index:${p.z};transform:translate(${(p.x - CH * .358).toFixed(2)}px,${(p.y - CH / 2).toFixed(2)}px) rotate(${p.r.toFixed(2)}deg) scale(${p.s.toFixed(4)});filter:drop-shadow(${(2 + lift).toFixed(1)}px ${(4 + lift * 1.6).toFixed(1)}px ${(4 + lift).toFixed(1)}px #000a)`; let gw = x.querySelector('.glow'); if (key === shine) { if (!gw) { gw = document.createElement('div'); gw.className = 'glow'; x.append(gw); } gw.style.opacity = lit.toFixed(2); } else gw?.remove(); const n = v.c.counters?.['+1/+1'] || 0; let d = x.querySelector('.die'); if (n) { if (!d) { d = document.createElement('div'); d.className = 'die'; x.append(d); } const old = k.from.get(key)?.c.counters?.['+1/+1'] || 0; d.textContent = u < .3 && i ? old || n : n; const pop = old !== n && i && u < 1 ? 1 + .5 * Math.sin(Math.PI * Math.max(0, u)) : 1; d.style.transform = `rotate(${-p.r + (hash(v.c.name, n) - .5) * 30}deg) scale(${pop})`; } else d?.remove(); }
   for (const [key, e] of els) if (!live.has(key)) { e.remove(); els.delete(key); }
 }
 </script>
