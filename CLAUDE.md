@@ -20,13 +20,16 @@ Quote the exact rule when there's an argument to settle. Say where the other pla
 - **Part 12** is what a program that enforces the rules has to do.
 - **Part 13** is real table arguments, settled. They are good first tests.
 - **Part 14** is where to look things up.
+- **Part 15** is why cards are a combo, and how to find one yourself.
+- **Part 16** is thinking in effects: hear one card and think of its whole family.
 
 Numbers in brackets, like (601.2), point to the official Comprehensive Rules. This guide follows the edition
 effective **6 November 2026**. Rule numbers move between editions, so check the edition before trusting a number.
 
 **How to use this when answering a rules question (Claude, this is for you):**
 
-1. Read the actual card text. Never answer from memory of a card; look up its current Oracle wording.
+1. **Scryfall first, always**, before any reasoning about a card. It has the current Oracle text (with errata) and the rulings, and it is the source of truth for what a card
+   does. Never answer from memory or from the printed picture. `node playtest/tools/look.mjs "Card|Card"` does it, politely: all cards in one request, no more than one a second.
 2. Find the rule and read it. This guide is a map; the Comprehensive Rules are the authority.
 3. If a card contradicts a rule, the card wins (101.1). If one effect says "can" and another says "can't",
    "can't" wins (101.2).
@@ -641,3 +644,165 @@ questions in three rounds, writing down each answer before opening the site's.
 Eight were missed, and each is in part 11. So trust this for everyday play, and still look up anything strange.
 
 Magic: The Gathering is a trademark of Wizards of the Coast. This is an unofficial fan guide in its own words.
+
+---
+
+## 15. Why cards are a combo
+
+Don't learn lists of combos. Learn to do the sum. **A combo is a round of play that ends where it began, with something left over.**
+Everything you spent is back, so you can do it again. What's left over each round is what wins.
+
+### The sum
+
+Read each card for three things:
+
+| | Ask | Examples |
+|---|---|---|
+| **Costs** | What do I lose by using it? | a tap, mana, a creature, a counter, a card, life |
+| **Gives** | What comes back or is made? | an untap, mana, a token, a counter, a card returned |
+| **Hears** | What sets it off? | something dies, enters, is tapped; life gained or lost; a card drawn |
+
+Then play one round on paper. Start with something you can do, and follow everything that hears it. At the end check, in this order:
+
+1. **Is every cost paid back?** Same cards in the same zones, untapped, with the same counters, and no less mana.
+2. **Does the restriction clear?** Most cards that give something back have a condition so that they work only once. The last piece of a combo is usually the card that
+   makes the condition true again.
+3. **What is left over?** Mana, life, damage, a token, a death, a cast. If nothing is, it's a trick and not a combo.
+4. **Is each card needed?** Take one away and do the sum again. If it still closes, that card was only the *payoff*.
+
+### Two parts: the engine and the payoff
+
+The **engine** is what repeats. The **payoff** turns what's left over into a win. They are separate, so swap them freely. If the engine makes creatures die, every
+"whenever a creature dies, each opponent loses 1 life" wins with it. If it makes creatures enter, any "whenever a creature enters" does.
+
+*Ratadrabik of Urborg* and *Boromir, Warden of the Tower*:
+
+- **Cost:** Boromir is sacrificed. **Gives back:** Ratadrabik hears a *legendary* creature die and makes a token copy of Boromir.
+- **Restriction:** the copy isn't legendary, so Ratadrabik wouldn't hear it die. It should stop here.
+- **What clears it:** Boromir's own ability resolves *after* the trigger, because a trigger from paying a cost goes on the stack above the ability. By then the token is there.
+  The Ring tempts you, you choose the token, and your Ring-bearer is legendary (701.54c).
+- **Left over:** one death each round. *Zulaport Cutthroat* is the payoff.
+
+### The kinds of reasons
+
+Nearly every combo is one of these. The question is what to ask when you see one half.
+
+**1. Two cards that answer each other.** A hears what B does, B hears what A does. *Exquisite Blood* (they lose life, you gain it) and *Sanguine Bond* (you gain life,
+they lose it). It only needs a first push. Ask: *what does this card do, and which card hears exactly that?*
+
+**2. Die and come back.** A free way to sacrifice, and a creature that returns. The restriction is nearly always there: persist works only without a -1/-1 counter (702.79a), undying only without a
++1/+1 counter (702.93a), *Luminous Broodmoth* only for a creature without flying. So the third card takes the restriction away: *Kitchen Finks*, *Viscera Seer* and *Vizier of Remedies*, which stops the counter.
+The two kinds of counter also cancel each other (122.3), so something that adds a +1/+1 counter resets persist. Ask: *why does it only work once, and who undoes that?*
+
+**3. An untap that costs less than the tap makes.** *Umbral Mantle* untaps for {3}. A creature that taps for three breaks even and grows, and for four or more makes endless mana. Ask: *how much does it make, and what
+does untapping cost?* Then: does the untapped thing itself pay for it, in the right colour?
+
+**4. A copy that resets the copier.** *Kiki-Jiki* taps to copy a creature; the copy of *Zealous Conscripts* untaps Kiki-Jiki as it enters. Ask: *does what enters untap, blink or copy the thing that made it?*
+
+**5. Two that blink each other.** *Restoration Angel* returns *Felidar Guardian*, which returns the Angel. A returned card is a new object (400.7), so its "enters" ability works again. Ask: *can each one target the other?*
+
+**6. A spell that copies its own maker.** Cast *Twinflame*, and with it on the stack *Dualcaster Mage*. The Mage copies Twinflame, and the copy makes another Mage. Ask: *what if the thing that copies a spell
+is what the spell copies?*
+
+**7. An attack that pays for the next attack.** *Aggravated Assault* costs five mana; *Savage Ventmaw* makes six by attacking, and it lasts all turn. Ask: *does attacking or dealing damage give what the extra combat costs?*
+
+**8. A cost that has been taken away.** One card has a drawback to keep it fair, another removes the drawback. Vizier of Remedies again: *Devoted Druid* untaps by getting a -1/-1 counter, and now it gets none.
+Ask of every drawback: *who says "instead", "can't" or "minus one" about that?*
+
+**9. Cast it again.** A creature that can be cast from the graveyard or keeps coming back to hand, and something that pays as it dies. *Gravecrawler* costs {B}, *Phyrexian Altar* gives one mana for it. It needs **another** Zombie, because the one that's
+dead can't allow its own casting. Ask: *what must be true at the moment I cast it?*
+
+**10. Not a loop: a win condition made true at once.** *Demonic Consultation* exiles your library, *Thassa's Oracle* wins with an empty one. Ask: *which card wins or locks when a number is zero or huge, and what makes that number so in one go?*
+
+### What breaks the sum
+
+These look right and aren't. Check them last, every time:
+
+- **Summoning sickness.** A creature that came back is new, so it can't use {T} without haste (302.6). *Gravecrawler* tapping for mana in the middle of its own loop fails.
+- **"Once each turn"**, "only once", "during your turn", and lands: one a turn.
+- **"Another"** and **"nonlegendary"**. Can the card see or target itself, or its copy?
+- **Colour.** {C}{C} from *Ashnod's Altar* never pays {B}.
+- **What it is when it comes back.** Not a creature any more, tapped, or with an extra counter is not where you began.
+- **The order on the stack.** What you pay sets off triggers that resolve *before* the ability you paid for.
+- **You must be able to stop.** A loop of only mandatory actions that nobody can end is a draw (104.4b, 733.4). With "you may" or an activation in it, you choose how often (733.2a), and say a number.
+- **The other way round: a round that seems to give nothing.** Tapping and untapping for the same mana looks useless, but look at what each step *leaves behind*. Something may watch the tap (*Emmara*, *Magda* with a Dwarf), or the ability may
+  make a promise. *Yuna, Grand Summoner* taps for one mana **and** makes the next creature spell this turn enter with two more counters. With *Freed from the Real* the mana comes out even, but the promises pile up: they are separate delayed
+  triggers (603.7), and all of them meet the same next creature spell. *Walking Ballista* for X = 0 finishes it.
+- **A sum that only shrinks towards zero** isn't endless, only long: each round costs a little more, or needs a card from your library.
+
+### Swapping parts: how new combos are found
+
+Once you know *why* it works, the names don't matter. In a combo, replace a card by its **job**: "sacrifice a creature for free", "untap a creature when one enters", "a creature that makes a token when it enters". Any card with that job
+fits, if it passes the last checks. That's how to answer "do I have a combo in this deck?": list the jobs, not the cards.
+
+`playtest/tools/why.mjs` does this sum. It holds no list of combos: it reads what each card costs, gives and hears, explains the round in words, and takes each card away to see whether it's needed.
+`playtest/tools/combos.mjs` then plays it with the real rules. When they disagree, one of them is wrong: find out which. That is the best test there is.
+
+### Getting better, not just getting it right once
+
+`node playtest/tools/learn.mjs` is one round of practice. It thinks combos up, lets the engine play them, swaps in cards with the same job, predicts each swap **before** testing, and only then opens the answer key
+(Commander Spellbook, the source EDHREC uses; it stays out of this project). It writes the score to `playtest/learned/score.json` and the mistakes to `open.md`. Then: find the *reason* the biggest group shares, fix that, add a test, write
+the lesson in `playtest/learned/lessons.md`, and go again. **Read `lessons.md` before working on combos.** A correction by the owner is a lesson too: write it down the same day.
+
+---
+
+## 16. Thinking in effects
+
+Players don't think card by card. They say "a Blood Artist effect", and everybody sees a dozen cards. Do the same. The wording may differ; what counts is **what it does to the game, and which deck is glad to have it**.
+
+**When you hear a card, ask four things:**
+
+1. **What does it really do to the game?** Not the words: the result. *Blood Artist* turns every death into a small drain. So creatures dying stops being a loss, and a pile of tokens becomes damage nobody can block.
+2. **Who else does that?** Same result, whatever the wording, type or colour.
+3. **How does each one differ, and when does that decide the game?** This is where you need the exact text.
+4. **Which deck wants it, and what does it want next to it?** That tells you what else is probably in the deck in front of you.
+
+### Worked example: "a Blood Artist effect"
+
+The result: *something dies, they lose a little*. The family, and what sets each apart:
+
+| Card | Whose deaths | Who loses | You gain | What to remember |
+|---|---|---|---|---|
+| *Blood Artist* | anybody's | one **target** player | 1 | Counts their creatures too. Targets, so hexproof on a player stops it |
+| *Falkenrath Noble* | anybody's | one target player | 1 | The same on a flying Vampire for four |
+| *Zulaport Cutthroat* | yours | **each** opponent | 1 | Better with more opponents; no target |
+| *Cruel Celebrant* | yours, planeswalkers too | each opponent | 1 | Vampire, white and black |
+| *Vindictive Vampire* | yours, not its own | each opponent, as **damage** | 1 | Damage can be prevented; loss of life can't |
+| *Bastion of Remembrance* | yours | each opponent | 1 | An enchantment: survives a creature wipe, and brings a body |
+| *Marionette Apprentice* | yours, **artifacts too**, not its own | each opponent | no | Treasures and Clues count as you use them |
+| *Marionette Master* | your **artifacts** only | one target opponent, by its power | no | Three counters make each Treasure hit for 4 |
+| *Mirkwood Bats* | tokens you create **or** sacrifice | each opponent | no | A Treasure counts twice |
+| *Nadier's Nightblade* | your tokens **leaving** in any way | each opponent | 1 | Bounce and exile count |
+| *Elas il-Kor* | yours, not its own | each opponent | as creatures **enter** | Two families in one card |
+| *Syr Konrad* | anybody's, and creature cards moving in graveyards | each opponent, as damage | no | Mill and graveyard hate become damage |
+
+**The deck:** *aristocrats*. It wants three jobs filled: **fodder** (*Bitterblossom*, *Ophiomancer*, *Reassembling Skeleton*, *Bloodghast*), **a free way to sacrifice** (*Viscera Seer*, *Carrion Feeder*, the altars), and **the payoff**, these cards.
+*Grave Pact* belongs beside them: same trigger, other result. So when you see two of the jobs on a table, expect the third, and know what to remove: usually the free sacrifice, as it also dodges your exile spells.
+
+**What it tells you in play:** a board wipe against this deck may kill *you*. Count the creatures times the number of such cards first. In a loop (part 15) any of these is the win, but check the row: *Marionette Master* doesn't care about
+creatures dying, and *Nadier's Nightblade* only cares about tokens.
+
+### Other families to hear in one word
+
+The word people use, the result, and the difference that matters:
+
+| "A ... effect" | What it does to the game | Family | The difference that decides |
+|---|---|---|---|
+| **Impact Tremors** | Making creatures is damage | *Purphoros* | The mirror image of Blood Artist: it pays as they arrive. Purphoros is indestructible and hits for 2 |
+| **Soul Warden** | Every arrival is life | *Essence Warden*, *Soul's Attendant* | They see **everybody's** creatures. With "you may" you can stop a loop |
+| **Rhystic Study** | Others pay a tax or you draw | *Mystic Remora*, *Esper Sentinel*, *Smothering Tithe* | What sets it off: any spell, noncreature, the first one, a draw. Remora gets dearer every turn |
+| **Grave Pact** | Your losses are everyone's losses | *Dictate of Erebos*, *Butcher of Malakir* | Not targeted, so it gets hexproof and indestructible creatures. Dictate has flash |
+| **Panharmonicon** | Arrivals trigger twice | *Yarok* | Artifacts and creatures only, or any permanent (lands!) |
+| **Doubling Season** | Twice the tokens | *Parallel Lives*, *Anointed Procession* | Only the Season doubles counters as well |
+| **Mana dork** | One turn ahead, at a creature's risk | *Llanowar Elves*, *Birds of Paradise* | Colour, and it dies to every wipe |
+| **Wrath** | Everything goes, start again | *Damnation*, *Blasphemous Act* | "Destroy" or damage: indestructible creatures survive both. Blasphemous Act is cheapest when you need it most |
+| **Swords** | One mana, any creature is gone | *Path to Exile* | Exile, so no death triggers. One gives life, the other a land |
+| **Blink** | Use an arrival again, or save a creature | *Cloudshift*, *Ephemerate* | "Under your control" keeps a stolen creature; "its owner's" gives it back |
+| **Overrun** | A wide board becomes a win this turn | *Craterhoof Behemoth*, *Triumph of the Hordes* | Craterhoof grows with the board and is a creature you can fetch. Triumph needs 10 poison, whatever their life |
+| **Ghostly Prison** | Attacking you costs more than attacking others | *Propaganda* | Sends the attack to someone else, but doesn't stop one big creature for long |
+| **Landfall** | Every land does something more | *Lotus Cobra*, *Tatyova*, *Avenger of Zendikar*, *Bloodghast* | Mana, cards or bodies: ask which one you are short of |
+| **Spellslinger payoff** | Every instant and sorcery leaves something behind | *Guttersnipe*, *Talrand*, *Young Pyromancer* | "Cast", so copies don't count |
+| **Tutor** | The best card in the deck, now | *Demonic Tutor*, *Vampiric Tutor* | To hand, or on top at instant speed |
+
+**Don't memorise the table: practise the four questions.** With a new card, put its result in one plain sentence, look on Scryfall for others with that result in *other words*, and write down what sets this one apart. Words that are easy to miss and
+often decide it: *another*, *you control*, *target*, *each*, *nontoken*, *once each turn*, *cast* or *enters*, *dies* or *leaves*, *damage* or *loses life*.

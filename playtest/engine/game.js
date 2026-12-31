@@ -472,7 +472,7 @@ export class Game {
     if (a.times !== undefined) return a.times * this.num(a.of, ctx);
     if (a.plus !== undefined) return a.plus + this.num(a.of, ctx);
     if (a.count) { const c = this.fctx({ ...ctx, field: undefined, selfPower: 0 }); let n = 0; for (const v of field.values()) if (matches(a.count, v, c)) n++; return n; }
-    if (a.counters) { const id = a.on.ref === 'self' ? ctx.self : ctx.it?.[0] ?? (a.on.orSelf ? ctx.self : undefined); return (this.obj(id)?.counters || this.s.lki[id]?.counters || {})[a.counters] || 0; }
+    if (a.counters) { const id = a.on.ref === 'self' ? ctx.self : ctx.it?.[0] ?? (a.on.orSelf ? ctx.self : undefined); const has = this.obj(id)?.counters || this.s.lki[id]?.counters || {}; return a.counters === '*' ? Object.values(has).reduce((x, y) => x + y, 0) : has[a.counters] || 0; }
     if (a.hand) return this.player(a.hand === 'you' ? ctx.you : ctx.that ?? ctx.you).hand.length;
     if (a.countGrave) { const c = { you: ctx.you, self: ctx.self }; return this.s.players.filter(p => a.whose === 'all' || p.i === ctx.you).reduce((n, p) => n + p.graveyard.filter(id => matches(a.countGrave, { ...this.plain(id) }, c)).length, 0); }
     if (a.opponents) return this.opponents(ctx.you).length;

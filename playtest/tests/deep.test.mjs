@@ -137,3 +137,18 @@ test('Ratadrabik and Boromir: the token comes first, then the Ring makes it lege
 test('Boromir counters a spell that no mana was spent on', () => {
   const t = table([{ hand: ['Ornithopter', 'Memnite', 'Grizzly Bears'], field: lands('Forest', 2) }, { field: ['Boromir, Warden of the Tower'] }]); t.cast('Ornithopter').resolve(); assert.equal(zone(t, 'Ornithopter'), 'graveyard'); t.cast('Grizzly Bears').resolve(); assert.equal(zone(t, 'Grizzly Bears'), 'battlefield');
 });
+
+test('"another" card from the graveyard is never the one that just died', () => {
+  const t = table([{ field: ["Ashnod's Altar", 'Myr Retriever'], grave: [] }, {}]); t.act({ do: t.g.decision.actions.find(a => /Sacrifice/.test(a.label)).key }); if (t.q.kind === 'choose') t.act({ pick: [t.q.options[0].key] }); assert.equal(t.g.s.players[0].hand.length, 0); assert.equal(t.g.s.players[0].graveyard.length, 1);
+});
+
+test('Yuna, Grand Summoner: every tap leaves a promise, and they all meet the next creature spell', () => {
+  const t = table([{ field: ['Yuna, Grand Summoner', 'Island', 'Island', 'Island'], hand: ['Freed from the Real', 'Walking Ballista'] }, {}]), y = t.id('Yuna, Grand Summoner'), me = t.g.s.players[0];
+  const go = re => { const a = t.g.decision.actions.find(a => re.test(a.label)); assert.ok(a, `${re} in ${t.g.decision.actions.map(a => a.label)}`); t.act({ do: a.key }); };
+  const settle = () => { let k = 0; while (t.g.decision.kind !== 'priority' && k++ < 20) { const q = t.g.decision; t.act(q.kind === 'number' ? { n: 0 } : q.kind === 'pay' ? { auto: true } : { pick: [(q.options.find(o => /^\{U\}$/.test(o.label)) || q.options.find(o => o.id === y) || q.options[0]).key] }); } };
+  go(/Cast Freed/); settle(); t.resolve(); const before = me.mana.length;
+  for (let k = 0; k < 5; k++) { go(/Add one mana of any/); settle(); go(/Untap enchanted/); settle(); t.resolve(); }
+  assert.equal(me.mana.length, before); assert.equal(t.g.obj(y).tapped, false); assert.deepEqual(t.g.obj(y).counters, {}); // it looks as if nothing happened
+  go(/Cast Walking Ballista/); settle(); assert.equal(t.g.s.zones.stack.length, 6); t.resolve();
+  assert.equal(t.g.obj(t.id('Walking Ballista')).counters['+1/+1'], 10); assert.equal(t.g.s.delayed.length, 0);
+});

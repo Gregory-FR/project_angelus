@@ -38,6 +38,7 @@ export const triggerMethods = {
       }
     }
     // delayed triggers waiting for an event
+    for (const d of [...this.s.delayed]) if (d.nextCast) { const e = events.find(e => e.type === 'cast' && e.player === d.controller && matches({ ...d.nextCast, spell: undefined }, e.ch, { you: d.controller })); if (e || d.turn !== this.s.turn) this.s.delayed.splice(this.s.delayed.indexOf(d), 1); if (e && d.turn === this.s.turn) this.s.pend.push({ ...d, nextCast: undefined, turn: undefined, cause: this.describe(e), ctx: { you: d.controller, self: d.source, src: d.ch, it: [e.id], map: {} } }); } // each promise waits by itself, so ten of them all meet the same spell (603.7)
     for (const d of [...this.s.delayed]) if (d.when && events.some(e => e.type === d.when.type && e.id === d.when.id)) { this.s.delayed.splice(this.s.delayed.indexOf(d), 1); this.s.pend.push({ ...d, at: undefined, when: undefined }); }
     // "until ... leaves the battlefield" ends at once, without the stack (610.3)
     for (const e of events) if (e.type === 'leaves') for (const u of this.s.until.filter(u => u.source === e.id)) { this.s.until.splice(this.s.until.indexOf(u), 1); this.returnNow ||= []; this.returnNow.push(...u.cards); }
@@ -132,6 +133,7 @@ export const triggerMethods = {
   bookkeeping(events) {
     for (const e of events) {
       if (e.type === 'dies' && e.ch?.types.includes('creature')) { this.count('all', 'creatureDied'); this.count(e.ch.controller, 'creatureDied'); }
+      if (e.type === 'enters' && e.ch) { this.count(e.ch.controller, 'entered'); if (e.ch.types.includes('creature')) this.count(e.ch.controller, 'creaturesEntered'); }
       if (e.type === 'gainLife') { e.nth = this.count(e.player, 'gainedLife'); }
       if (e.type === 'loseLife') { e.nth = this.count(e.player, 'lostLife'); }
       if (e.type === 'draw') { e.nth = this.count(e.player, 'drew'); if (this.s.step === 'draw') e.stepNth = this.count(e.player, 'drewInStep'); }

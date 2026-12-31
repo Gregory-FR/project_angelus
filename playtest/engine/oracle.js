@@ -181,6 +181,7 @@ export function readToken(s) {
   if ((m = s.match(/ that(?:'s| are) tapped and attacking$/i))) { tapped = attacking = true; s = s.slice(0, m.index); }
   if ((m = s.match(/^(tapped) /i))) { tapped = true; s = s.slice(m[0].length); }
   if ((m = s.match(new RegExp(`^(${KNOWN}) tokens?$`)))) return { def: tokenDef({ name: m[1], types: KNOWN_TOKENS[m[1]].types, subtypes: [m[1]], text: KNOWN_TOKENS[m[1]].text }), tapped };
+  if ((m = s.match(/^((?:white|blue|black|red|green|colorless|and|,| )*)((?:[A-Z][a-z]+ )*)artifact token named ([A-Z][a-z]+) with "([^"]+)"(?: and (equip \{\d+\}))?$/))) return { tapped, attacking, def: tokenDef({ name: m[3], colors: [...m[1].matchAll(/white|blue|black|red|green/g)].map(c => COLOR_NAMES[c[0]]), types: ['artifact'], subtypes: m[2].trim().split(' ').filter(Boolean), text: [cap(m[4]).replace(/\bthis (?:token|artifact)\b/gi, '~'), m[5] ? cap(m[5]) : ''].filter(Boolean).join('\n') }) };
   m = s.match(/^(?:(legendary) )?(\d+|X)\/(\d+|X) ((?:white|blue|black|red|green|colorless|and|,| )*)((?:[A-Z][A-Za-z'’-]+ )*)((?:artifact |enchantment |land |snow )*)creature tokens?(?: named ([A-Z][^"]*?))?(?: with (.+))?$/);
   if (!m) return null;
   const quoted = [];
@@ -336,7 +337,7 @@ function manaText(s) {
 
 export function parseCond(s) {
   s = s.trim().replace(/[.,]$/, '');
-  let m;
+  let m; if ((m = s.match(/^it isn't true that (.+)$/i))) { const c = parseCond(m[1]); return c && { c: 'nope', of: c }; }
   const T = [
     [/^(?:it|~|that creature) had no (\S+) counters on it$/i, m => ({ c: 'hadNoCounter', kind: m[1].toLowerCase() })],
     [/^(?:it|~) had (?:a|one or more) (\S+) counters? on it$/i, m => ({ c: 'hadCounter', kind: m[1].toLowerCase() })],
@@ -797,7 +798,7 @@ export function normalize(text, def) {
 
 /** Oracle text -> list of abilities. An ability with `unknown: true` must be done by hand. */
 export function parseText(raw, def) {
-  const text = normalize(raw || '', def), out = [], isSpell = def.types.includes('instant') || def.types.includes('sorcery');
+  const text = normalize(raw || '', def).replace(/(if you have fewer than (\w+) cards in hand, )draw cards equal to the difference/gi, '$1draw cards until you have $2 cards in hand').replace(/^(\{T\}: )(Add \{C\}\.) If (you control [^.]+?), add ((?:\{C\})+) instead\.$/gm, '$1$2 Activate only if it isn\'t true that $3.\n$1Add $4. Activate only if $3.').replace(/(spell)( with mana value \d+ or (?:greater|less))( from your hand)/gi, '$1$3$2'), out = [], isSpell = def.types.includes('instant') || def.types.includes('sorcery');
   // join bullet lists to the line that starts them
   const lines = [];
   let all = text.split('\n').filter(Boolean); const station = readStation(all, def, WITH_COND); if (station) { all = station[0]; out.push(...station[1]); }

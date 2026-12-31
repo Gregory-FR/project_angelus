@@ -2,7 +2,7 @@
 // replicate, squad, spree, escalate), counters on arrival (modular, graft, sunburst ...), stations, hideaway and prepared
 // spells. The first half reads them, the second half carries them out. The numbers are the rules they follow.
 import { parseFilter, toNumber, matches } from './filter.js';
-import { ref, readToken, parseCond, parseCost, parseEffect, parseText, ability, bigAmount, keyword, grants, subject, cap, isPlayers, manaValue, symbols, costColors, makeDefs, affected } from './oracle.js';
+import { ref, sentence, readToken, parseCond, parseCost, parseEffect, parseText, ability, bigAmount, keyword, grants, subject, cap, isPlayers, manaValue, symbols, costColors, makeDefs, affected } from './oracle.js';
 const R = (re, fn) => [re, fn], sp = (fn, more = {}) => [{ do: 'special', fn, ...more }], self = { ref: 'self' }, you = { ref: 'you' }, isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k);
 const MANA = '((?:\\{[^}]+\\})+)', K = (name, rest = '') => new RegExp(`^${name}${rest}$`, 'i');
 const enters = { on: ['enters'], s: { self: true } }, attacks = { on: ['attacks'], s: { self: true } }, T = (text, extra) => ({ min: 1, max: 1, zone: 'battlefield', text, ...extra });
@@ -116,11 +116,18 @@ export const deepClauses = [
   R(/^(target .+?|it|~) becomes? (white|blue|black|red|green|colorless) until end of turn$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? sp('recolor', { what: r, colors: /colorless/i.test(m[2]) ? [] : [{ white: 'W', blue: 'U', black: 'B', red: 'R', green: 'G' }[m[2].toLowerCase()]] }) : null; }),
   R(/^(enchanted creature|~|target creature|it) gets ([+-]\d+)\/([+-]\d+) or ([+-]\d+)\/([+-]\d+) until end of turn$/i, (m, p) => { const r = ref(m[1], p); return r && !isPlayers(r) ? sp('pumpEither', { what: r, a: [+m[2], +m[3]], b: [+m[4], +m[5]] }) : null; }),
   R(/^you get an experience counter$/i, () => sp('getCounter', { kind: 'experience' })),
-  R(/^recruit$/i, () => sp('recruit')), // 701.70
+  R(/^draw cards until you have (\w+) cards in hand$/i, m => { const n = toNumber(m[1]); return n ? sp('drawUpTo', { n }) : null; }),
+  R(/^~ becomes a copy of (target .+?) until end of turn$/i, (m, p) => { const r = ref(m[1], p); return r && r.ref === 'target' && p.targets.at(-1).zone !== 'graveyard' ? sp('becomeCopy', { of: r, eot: true }) : null; }),
+  R(/^when you next cast (an? .*?)spell this turn, that (?:creature|permanent) enters with (an|a|one|two|three|four|five) additional (\S+) counters? on it$/i, m => { const f = parseFilter(m[1].replace(/^an? /, '').trim() || 'permanent'); return f && sp('nextCast', { filter: f, kind: m[3], n: toNumber(m[2]) || 1 }); }),
+  R(/^(?:you may )?put that number of (\S+) counters on (target .+)$/i, (m, p) => { const r = ref(m[2], p); return r && [{ do: 'counters', what: r, kind: m[1], amount: { counters: '*', on: { ref: 'it' } } }]; }),
+  R(/^(?:you )?recruit$/i, () => sp('recruit')), // 701.70
   R(/^exile an? (instant|sorcery|artifact|creature|nonland)( or sorcery)? card (?:with mana value (\d+) or less )?from your hand$/i, m => { const f = parseFilter(`${m[1]}${m[2] || ''} card${m[3] ? ` with mana value ${m[3]} or less` : ''}`); return f && sp('imprint', { filter: f }); }),
   R(/^cast the copy without paying its mana cost$/i, () => []),
 ];
 export const deepJoined = [
+  R(/^choose an opponent\. if that player has more cards in hand than you, draw cards equal to the difference\.?$/i, () => sp('catchUp')),
+  R(/^if (target opponent) has more cards in hand than you, draw cards equal to the difference\.?$/i, (m, p) => sp('catchUp', { who: ref(m[1], p) })),
+  R(/^(add .+?)\. until end of turn, you don't lose this mana as steps and phases end\.?$/i, (m, p) => { const l = sentence(cap(m[1]), p, []); return l && l.length === 1 && l[0].do === 'mana' ? [{ ...l[0], keep: true }] : null; }),
   R(/^you may copy the exiled card\. if you do, you may cast the copy without paying its mana cost\.?$/i, () => sp('castImprint')),
   R(/^create a token that's a copy of (target .+?|~|it|that creature), except it has haste and "at the beginning of the end step, exile ~\."\.?$/i, (m, p) => { const r = ref(m[1], p); return r && [{ do: 'tokenCopy', who: you, amount: 1, of: r, kw: [], except: { kw: ['haste'], quotes: ['At the beginning of the end step, exile ~.'] } }]; }),
   R(/^target player mills (\w+) cards\. if two cards that share a color were milled this way, repeat this process\.?$/i, (m, p) => { p.targets.push({ min: 1, max: 1, player: 'any', text: 'target player' }); return sp('grind', { n: toNumber(m[1]), i: p.targets.length - 1 }); }),
@@ -167,6 +174,11 @@ export const deepSteps = {
     }
     this.fire([{ type: 'ringTempts', player: p, id }, ...(id != null ? [{ type: 'ringBearer', player: p, id }] : [])]);
   },
+  *drawUpTo(st, ctx) { const n = st.n - this.player(ctx.you).hand.length; if (n > 0) yield* this.draw(ctx.you, n); },
+  *catchUp(st, ctx) {
+    let o; if (st.who) o = this.playersOf(st.who, ctx)[0]; else { const [k] = yield* this.choose(ctx.you, 'opponent', 'Choose an opponent', this.opponents(ctx.you).map(i => this.opt('p' + i))); o = k == null ? null : +String(k).slice(1); }
+    if (o == null) return; const n = this.player(o).hand.length - this.player(ctx.you).hand.length; if (n > 0) yield* this.draw(ctx.you, n);
+  },
   *payLifeNow(st, ctx) { if (this.player(ctx.you).life < st.n || this.playerRule('lifeLocked', ctx.you)) { ctx.did = false; return; } yield* this.loseLife([{ player: ctx.you, n: st.n }]); }, // 119.4
   *ringLater(st, ctx) { const id = ctx.it?.[0]; if (this.obj(id)) this.s.delayed.push({ at: 'endCombat', made: null, controller: ctx.you, source: ctx.self, name: 'The Ring', ch: ctx.src, ability: { text: "At end of combat, that creature's controller sacrifices it.", effect: { targets: [], steps: [{ do: 'special', fn: 'ringSac' }] } }, ctx: { ...ctx, it: [id] } }); },
   *ringSac(st, ctx) { const id = ctx.it?.[0], c = this.field().get(id); if (c) yield* this.sacrificeThese(c.controller, [id]); },
@@ -181,6 +193,7 @@ export const deepSteps = {
   deepCond(c, ctx) {
     const o = this.obj(ctx.self), was = o || this.s.gone?.[ctx.self], by = this.s.did?.all?.hitBy || [];
     switch (c.c) {
+      case 'nope': return !this.cond(c.of, ctx);
       case 'noMana': { const x = this.obj(ctx.it?.[0]); return !!x && !(x.paidMana || []).length; }
       case 'mineDied': return this.didThis(ctx.you, 'creatureDied') > 0;
       case 'ringOther': { const b = ctx.it?.[0]; return b != null && b !== ctx.self; } // the creature chosen that time
@@ -268,6 +281,8 @@ export const deepSteps = {
   *recolor(st, ctx) { const l = this.live(st.what, ctx); if (l.length) this.addFx(ctx.you, ctx.self, l, [{ layer: 5, colors: st.colors }], 'eot'); },
   *pumpEither(st, ctx) { const say = x => x.map(n => (n < 0 ? '' : '+') + n).join('/'), l = this.live(st.what, ctx); if (!l.length) return; const [k] = yield* this.choose(ctx.you, 'mode', `${this.name(l[0])} gets`, [{ key: 'a', label: say(st.a) }, { key: 'b', label: say(st.b) }]); this.addFx(ctx.you, ctx.self, l, [{ layer: '7c', p: st[k][0], t: st[k][1] }], 'eot'); },
   *getCounter(st, ctx) { this.player(ctx.you)[st.kind] ||= 0; this.playerCounters(ctx.you, st.kind, 1, ctx.you); },
+  *nextCast(st, ctx) { this.s.delayed.push({ nextCast: st.filter, turn: this.s.turn, controller: ctx.you, source: ctx.self, name: ctx.src?.name || '', ch: ctx.src, ability: { text: `That spell enters with ${st.n} additional ${st.kind} counters on it.`, effect: { targets: [], steps: sp('richer', { kind: st.kind, n: st.n }) } } }); },
+  *richer(st, ctx) { const o = this.obj(ctx.it?.[0]); if (o) (o.richer ||= []).push({ kind: st.kind, n: st.n }); },
   *recruit(st, ctx) { yield* this.draw(ctx.you, 1); const h = this.player(ctx.you).hand; if (!h.length) return; const r = yield* this.choose(ctx.you, 'discard', 'Discard a card', h.map(i => this.opt(i))), land = this.ch(r[0]).types.includes('land'); yield* this.discard(ctx.you, r); if (!land) yield* this.makeTokens(ctx.you, readToken('1/1 white Human Soldier creature token').def, 1); },
   *imprint(st, ctx) { const l = this.player(ctx.you).hand.filter(i => matches({ ...st.filter, card: undefined }, this.ch(i), { you: ctx.you })); if (!l.length) return; const r = yield* this.choose(ctx.you, 'exile', 'Exile which card?', l.map(i => this.opt(i)), { source: ctx.self }), m = yield* this.moveAll([{ id: r[0], to: 'exile' }]), o = this.obj(ctx.self); if (o?.zone === 'battlefield') o.imprint = m[r[0]]; },
   *castImprint(st, ctx) {

@@ -453,7 +453,7 @@ export const castMethods = {
     const fc = this.fctx(ctx), zone = t.zone || 'battlefield';
     if (zone === 'both') { for (const c of this.field().values()) if (matches(f, c, fc) && this.canTarget(c.id, p, src)) out.push(c.id); for (const i of this.s.zones.stack) if (this.obj(i).kind === 'card' && i !== o.id) out.push(i); }
     else if (zone === 'battlefield') { for (const c of this.field().values()) if (!(t.other && c.id === self) && matches(f, c, fc) && this.canTarget(c.id, p, src)) out.push(c.id); }
-    else if (zone === 'graveyard') { for (const pl of this.s.players) if (t.whose === 'any' || (t.whose === 'you') === (pl.i === p)) for (const i of pl.graveyard) if (matches({ ...f, card: undefined, ctrl: undefined }, this.ch(i), { ...fc }) && (!t.lesser || this.ch(i).mv < (this.s.lki[o.ctx?.it?.[0]]?.mv ?? 0))) out.push(i); }
+    else if (zone === 'graveyard') { for (const pl of this.s.players) if (t.whose === 'any' || (t.whose === 'you') === (pl.i === p)) for (const i of pl.graveyard) if (!(f.other && i === this.s.moved[self]) && matches({ ...f, card: undefined, ctrl: undefined }, this.ch(i), { ...fc }) && (!t.lesser || this.ch(i).mv < (this.s.lki[o.ctx?.it?.[0]]?.mv ?? 0))) out.push(i); }
     else if (zone === 'stack') for (const i of this.s.zones.stack) if (this.obj(i).kind === 'card' && i !== o.id && lone(i) && matches(f, this.ch(i), fc)) out.push(i);
     return t.single ? out.filter(i => this.obj(i)?.targets?.flat().length === 1) : out;
   },

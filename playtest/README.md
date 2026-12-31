@@ -32,3 +32,15 @@ animated shorts, a card popping up when they say its name and point, X goblins c
 - `engine/many.js` holds the wordings that matter at a bigger table: votes, tempting offers, joining forces, one target for each opponent, melee, myriad-like tokens, undaunted, the monarch, eminence, partner with. `tests/four.test.mjs` has the examples.
 - On a phone, a row of tabs shows the other players, their life, who has something to pick, and who is being attacked.
 - Not done, so it says "by hand": assist, the initiative and its dungeon, and votes with a rule of their own (secret votes, votes for a player).
+
+## Combos: understanding, not a list
+
+| Tool | What it does |
+|---|---|
+| `tools/look.mjs "Card\|Card" [--rulings]` | The first step, always: today's text and rulings from Scryfall |
+| `tools/similar.mjs "Blood Artist"` | Cards with the same result, in whatever words |
+| `tools/why.mjs --cards "A\|B"` | Does the sum for one round and says in words why it works, or that it doesn't |
+| `tools/combos.mjs deck.txt` | Plays a deck's cards out in the real engine and lists its combos and what sets off what |
+| `tools/learn.mjs` | One round of practice: think, prove, swap similar cards, predict, check with the answer key, keep the score |
+
+`learned/` holds the score, what's open and the lessons. The answer key is Commander Spellbook's (<https://commanderspellbook.com>), the source EDHREC uses. It's downloaded to `.cache` and isn't part of this project.

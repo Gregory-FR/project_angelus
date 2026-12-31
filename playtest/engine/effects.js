@@ -139,6 +139,7 @@ export const effectMethods = {
       const en = c.abilities.find(a => a.kind === 'enchant'), list = en?.grave ? this.s.players.flatMap(p => p.graveyard).filter(i => i !== m.id && this.ch(i).types.includes('creature')) : en?.player ? this.order().map(pk) : [...before.values()].filter(v => (!en?.filter || matches(en.filter, v, { you, self: m.id })) && !this.protectedFrom(v, c)).map(v => v.id);
       if (!list.length) { if (!o.token) { this.log(`${c.name} has nothing to enchant, so it stays where it is.`, { rule: '303.4g' }); return null; } } else m.attachTo = (yield* this.choose(you, 'enchant', `${c.name}: attach to which one?`, list.map(k => this.opt(k))))[0];
     }
+    for (const r of o.richer || []) add(r.kind, r.n);
     if (def?.loyalty !== undefined && c.types.includes('planeswalker')) add('loyalty', def.loyalty);
     if (def?.defense !== undefined) add('defense', def.defense);
     if (c.subtypes.includes('Saga')) add('lore', 1);
@@ -149,7 +150,8 @@ export const effectMethods = {
   },
   *chooseAs(you, what, def) {
     if (what === 'a color') { const cs = { W: 'White', U: 'Blue', B: 'Black', R: 'Red', G: 'Green' }; const r = yield* this.choose(you, 'color', `${def.name}: choose a colour`, Object.entries(cs).map(([key, label]) => ({ key, label }))); return { color: r[0] }; }
-    if (what === 'a creature type') { const all = new Set(); for (const o of Object.values(this.s.objs)) if (o.def?.types.includes('creature')) o.def.subtypes.forEach(t => all.add(t)); const r = yield* this.choose(you, 'creatureType', `${def.name}: choose a creature type`, [...all].sort().map(k => ({ key: k, label: k }))); return { type: r[0] }; }
+    if (what === 'a creature type') { const all = new Set(); for (const o of Object.values(this.s.objs)) { if (o.def?.types.includes('creature')) o.def.subtypes.forEach(t => all.add(t)); for (const m of JSON.stringify(o.def?.abilities || []).matchAll(/"types":\[[^\]]*"creature"[^\]]*\],"subtypes":(\[[^\]]*\])/g)) JSON.parse(m[1]).forEach(t => all.add(t)); } // also of the tokens these cards make
+      const r = yield* this.choose(you, 'creatureType', `${def.name}: choose a creature type`, [...all].sort().map(k => ({ key: k, label: k }))); return { type: r[0] }; }
     if (what === 'an opponent') { const r = yield* this.choose(you, 'opponent', `${def.name}: choose an opponent`, this.opponents(you).map(i => this.opt(pk(i)))); return { player: num(r[0]) }; }
     return {};
   },

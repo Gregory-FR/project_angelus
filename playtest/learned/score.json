@@ -1,0 +1,6 @@
+[
+  {"date":"2026-12-31","cards":1782,"madeUp":176,"proven":40,"notInKey":5,"wrongThoughts":108,"engineDisagreesWithKey":28,"keyInReach":147,"keyFound":61,"notYetPlayed":0},
+  {"date":"2026-12-31","cards":1782,"madeUp":83,"proven":56,"notInKey":2,"wrongThoughts":20,"engineDisagreesWithKey":7,"keyInReach":147,"keyFound":61,"notYetPlayed":0,"swaps":1692,"swapYesRight":32,"swapYesNotInKey":1,"swapYesWrong":3,"swapMissed":6,"swapUnreadable":325},
+  {"date":"2026-12-31","cards":1782,"madeUp":81,"proven":61,"notInKey":4,"wrongThoughts":15,"engineDisagreesWithKey":5,"keyInReach":147,"keyFound":62,"notYetPlayed":0,"swaps":1776,"swapYesRight":33,"swapYesNotInKey":0,"swapYesWrong":0,"swapMissed":6,"swapUnreadable":343},
+  {"date":"2026-12-31","cards":1782,"madeUp":68,"proven":63,"notInKey":4,"wrongThoughts":2,"engineDisagreesWithKey":3,"keyInReach":147,"keyFound":62,"notYetPlayed":0,"swaps":1840,"swapYesRight":33,"swapYesNotInKey":0,"swapYesWrong":0,"swapMissed":6,"swapUnreadable":357}
+]
