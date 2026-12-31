@@ -1,0 +1,4 @@
+// Records the moving video mockups: node mockups/film.cjs OUT
+const { chromium } = require('playwright'), path = require('path'), fs = require('fs');
+(async () => { const out = process.argv[2], b = await chromium.launch(); for (const n of [1, 2, 3]) { const c = await b.newContext({ viewport: { width: 1920, height: 1080 }, ignoreHTTPSErrors: true, recordVideo: { dir: out, size: { width: 960, height: 540 } } }), p = await c.newPage(); const t0 = Date.now(); await p.goto('file://' + path.join(__dirname, `video-${n}.html`)); await p.waitForLoadState('networkidle'); await p.waitForTimeout(200);
+  await p.evaluate(() => { for (const a of document.getAnimations()) { a.cancel(); a.play(); } }); const lead = (Date.now() - t0) / 1000; await p.waitForTimeout(6200); const v = p.video(); await c.close(); fs.renameSync(await v.path(), path.join(out, `video-${n}.webm`)); console.log(n, lead.toFixed(2)); } await b.close(); })();

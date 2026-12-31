@@ -1,0 +1,11 @@
+<!DOCTYPE html><meta charset="utf-8"><title>Video 1: the frame</title><link rel="stylesheet" href="film.css"><style>
+.film{left:192px;top:108px;width:1536px;height:864px}.edge{position:absolute;left:192px;right:192px;height:108px;display:flex;align-items:center;justify-content:space-between}.t{top:0}.b{bottom:0}
+.edge .pl:last-child{flex-direction:row-reverse}
+.bar{left:0;top:700px;height:150px;padding-right:56px;animation:out .55s cubic-bezier(.2,.9,.2,1) both,back .4s 5s ease-in forwards}.bar .a{width:215px;height:150px}.bar:after{content:"";position:absolute;right:0;top:0;bottom:0;width:10px;background:linear-gradient(#ff6a4d 33.3%,#58b7f0 33.3% 66.6%,#74d07c 66.6%)}
+@keyframes out{from{transform:translateX(-101%)}}@keyframes back{to{transform:translateX(-101%)}}
+.d{font:700 50px/1 Grenze,serif;color:#ff8f7a}.up{color:#9be39b}
+</style><body><div class="film"></div>
+<div class="edge t"><div class="pl cal"><span class="life hit">36</span><span class="name">Cal</span><span class="d">−1</span></div><div class="pl dee"><span class="life hit">33</span><span class="name">Dee</span><span class="d">−1</span></div></div>
+<div class="edge b"><div class="pl ana"><span class="life hit">29</span><span class="name">Ana</span><span class="d up">+1</span></div><div class="pl ben"><span class="life hit">18</span><span class="name">Ben</span><span class="d">−1</span></div></div>
+<div class="bar"><i data-a="Zulaport Cutthroat"></i><div><h2>Zulaport Cutthroat</h2><p><span class="name ben">Ben</span>, <span class="name cal">Cal</span> and <span class="name dee">Dee</span> lose 1 life. <span class="name ana">Ana</span> gains 1.</p></div></div>
+<script src="ids.js"></script><script src="common.js"></script><script src="film.js"></script>

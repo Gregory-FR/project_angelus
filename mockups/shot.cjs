@@ -1,0 +1,3 @@
+// node mockups/shot.cjs OUT file.html[:width:height] ...
+const { chromium } = require('playwright'), path = require('path');
+(async () => { const [out, ...f] = process.argv.slice(2), b = await chromium.launch(); for (const x of f) { const [n, w = 1440, h = 900] = x.split(':'), p = await (await b.newContext({ viewport: { width: +w, height: +h }, deviceScaleFactor: +w > 1500 ? 1 : 1.5, ignoreHTTPSErrors: true })).newPage(); await p.goto('file://' + path.join(__dirname, n) + '#still'); await p.waitForLoadState('networkidle'); await p.waitForTimeout(400); await p.screenshot({ path: path.join(out, n.replace('.html', '.png')) }); } await b.close(); })();
