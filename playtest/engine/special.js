@@ -8,6 +8,8 @@ const sp = (fn, more = {}) => [{ do: 'special', fn, ...more }];
 
 /** Whole effect text -> steps. `~` stands for the card itself. */
 export const SPECIALS = [
+  [/^do the (fading|vanishing|myriad) procedure\.?$/i, m => ({ steps: [{ do: 'special', fn: m[1].toLowerCase() }] })],
+  [/^do the cumulative upkeep procedure for (.+?)\.?$/i, m => ({ steps: [{ do: 'special', fn: 'cumulative', ...(/life/.test(m[1]) ? { life: parseInt(m[1], 10) } : { cost: m[1] }) }] })],
   [/^Reveal the top card of your library and put that card into your hand\. You lose life equal to its mana value\. You may repeat this process any number of times\.$/, () => ({ steps: sp('adNauseam') })],
   [/^Choose a card name\. Exile the top six cards of your library, then reveal cards from the top of your library until you reveal a card with the chosen name\. Put that card into your hand and exile all other cards revealed this way\.$/, () => ({ steps: sp('consultation') })],
   [/^Exile the top card of your library\. You may put that card into your hand unless it has the same name as another card exiled this way\. Repeat this process until/, () => ({ steps: sp('taintedPact') })],
@@ -150,6 +152,7 @@ export const specialMethods = {
         return yield* this.steps(st.steps, ctx);
       }
     }
+    if (this[st.fn]) return yield* this[st.fn](st, ctx);
     throw new Error('No code for ' + st.fn);
   },
 };

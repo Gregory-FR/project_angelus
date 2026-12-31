@@ -4,7 +4,7 @@ const isPlayer = k => typeof k === 'string' && /^p\d+$/.test(k), num = k => +k.s
 export const combatMethods = {
   *combat() {
     const s = this.s, me = s.active; if (s.players[me].lost) return;
-    s.combat = { blocked: {}, gone: {} };
+    s.combat = { blocked: {}, gone: {} }; this.count('all', 'combats');
     s.step = 'beginCombat'; this.dirty(); this.stepTriggers('beginCombat'); yield* this.priority(); this.emptyMana();
     if (this.s.over) return;
     s.step = 'attackers'; this.dirty();
@@ -32,11 +32,16 @@ export const combatMethods = {
     if (c.rules.some(r => r.rule === 'attacks only up to hand' && c.power > this.player(this.ch(r.source)?.controller ?? c.controller).hand.length)) return false;
     return !c.rules.some(r => r.rule === "can't attack" || r.rule === "can't attack or block");
   },
+  /** A goaded creature attacks a player other than the one who goaded it, if able (701.15b). Null: it's free to choose. */
+  goadedTo(c, to) {
+    const by = c.rules.filter(r => r.rule === 'goaded').map(r => r.by === 'controller' ? this.ch(r.source)?.controller : r.by); if (!by.length) return null;
+    const l = to.filter(k => isPlayer(k) && !by.includes(num(k)) && !this.attackTax(k)); return l.length ? l : null;
+  },
   attackTargets(p) { return [...this.opponents(p).map(pk), ...[...this.field().values()].filter(c => c.controller !== p && (c.types.includes('planeswalker') || c.types.includes('battle'))).map(c => c.id)]; },
   *declareAttackers() {
     const s = this.s, me = s.active, make = () => {
       const list = [...this.field().values()].filter(c => c.controller === me && this.canAttack(c)), to = this.attackTargets(me);
-      return list.length && to.length ? { kind: 'attack', player: me, title: 'Choose attackers', attackers: list.map(c => ({ ...this.opt(c.id), must: c.rules.some(r => /attacks? each combat/.test(r.rule)) })), defenders: to.map(k => this.opt(k)) } : null;
+      return list.length && to.length ? { kind: 'attack', player: me, title: 'Choose attackers', attackers: list.map(c => ({ ...this.opt(c.id), must: c.rules.some(r => /attacks? each combat|goaded/.test(r.rule)), only: this.goadedTo(c, to) })), defenders: to.map(k => this.opt(k)) } : null;
     };
     if (!make()) return;
     let at;
@@ -55,10 +60,11 @@ export const combatMethods = {
     this.fire([{ type: 'youAttack', player: me, ids: all, defending: this.defenderOf(at[0][1]) }, ...ev]);
   },
   /** What each creature attacking this must pay (Propaganda and friends). */
-  attackTax(k) { let n = 0; const who = this.defenderOf(k); for (const [c, r] of this.ruleAbilities('attackTax')) if (c.controller === who && (isPlayer(k) || r.walkers && this.ch(k)?.types.includes('planeswalker'))) n += r.tax; return n; },
+  attackTax(k) { let n = 0; const who = this.defenderOf(k); for (const [c, r] of this.ruleAbilities('attackTax')) if (c.controller === who && (isPlayer(k) || r.walkers && this.ch(k)?.types.includes('planeswalker'))) n += Math.max(0, this.num(r.tax, { you: c.controller, self: c.id })); return n; },
   checkAttack(q, at) {
     if (Object.keys(at).length > 1) for (const k in at) if (this.ch(+k)?.rules.some(r => r.rule === 'only attacks alone')) return `${this.name(+k)} can only attack alone.`;
     for (const [k, v] of Object.entries(at)) { if (!q.attackers.some(o => o.id === +k)) return `${this.name(+k)} can't attack.`; if (!q.defenders.some(o => String(o.key) === String(v))) return 'You can\'t attack that.'; }
+    for (const o of q.attackers) if (o.only && o.id in at && !o.only.some(k => String(k) === String(at[o.id]))) return `${o.label} is goaded: it has to attack another player if able (701.15b).`;
     for (const o of q.attackers) if (o.must && !(o.id in at) && q.defenders.some(d => !this.attackTax(d.key))) return `${o.label} attacks each combat if able (508.1d).`;
     return null;
   },
@@ -78,7 +84,7 @@ export const combatMethods = {
     const lands = [...this.field().values()].filter(c => c.controller === B.controller && c.types.includes('land'));
     for (const w of k) { const m = w.match(/^(plains|island|swamp|mountain|forest)walk$/); if (m && lands.some(c => c.subtypes.includes(m[1][0].toUpperCase() + m[1].slice(1)))) return `${A.name} has ${w}.`; }
     for (const r of A.rules) {
-      if (r.rule === "can't be blocked" && (!r.except || r.except !== 'two' && !this.fits(r.except, B, A))) return `${A.name} can't be blocked${r.except ? ' by that' : ''}.`;
+      if (r.rule === "can't be blocked" && (!r.except || !['two', 'three'].includes(r.except) && !this.fits(r.except, B, A))) return `${A.name} can't be blocked${r.except ? ' by that' : ''}.`;
       if (r.rule === "can't be blocked by" && r.by !== 'one' && this.fits(r.by, B, A)) return `${A.name} can't be blocked by ${B.name}.`;
     }
     return null;

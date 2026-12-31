@@ -18,7 +18,7 @@ export function baseOf(o) {
   if (extra) { if (o.extraSubs) ch.subtypes = [...new Set([...ch.subtypes, ...o.extraSubs])]; if (o.suspendHaste) ch.abilities = [...ch.abilities, keyword('haste')]; }
   ch.allTypes = isChangeling(ch.abilities);
   const front = !faceDown && d.face && o.defs?.[d.face] === d && /transform|meld/.test(d.layout || '') ? o.defs[0].cost : ch.cost; // 202.3b: the back counts as the front
-  return Object.assign(ch, { id: o.id, card: o.cardId, mv: manaValue(front) + (o.zone === 'stack' && o.x && /X/.test(ch.cost) ? o.x * (ch.cost.match(/\{X\}/g) || []).length : 0), owner: o.owner, controller: o.controller, token: !!o.token, tapped: o.tapped, faceDown: !!o.faceDown, counters: o.counters, attacking: o.attacking != null, blocking: !!o.blocking?.length, zone: o.zone, loyalty: o.counters?.loyalty });
+  return Object.assign(ch, { id: o.id, card: o.cardId, mv: manaValue(front) + (o.zone === 'stack' && o.x && /X/.test(ch.cost) ? o.x * (ch.cost.match(/\{X\}/g) || []).length : 0), owner: o.owner, controller: o.controller, token: !!o.token, commander: !!o.commander, tapped: o.tapped, faceDown: !!o.faceDown, counters: o.counters, attacking: o.attacking != null, blocking: !!o.blocking?.length, zone: o.zone, loyalty: o.counters?.loyalty });
 }
 const isChangeling = l => l.some(a => a.kind === 'keyword' && a.k === 'changeling'); // it defines the creature types, so it works in layer 4 (702.73a, 613.3)
 function finish(ch) {
@@ -59,14 +59,16 @@ export function computeField(game, again = 0) {
   const started = new Map(); // effect key -> fixed set of affected objects (613.6)
   const applied = new Set();
 
+  const graves = s.players.flatMap(p => p.graveyard).flatMap(id => s.objs[id].def.abilities.filter(a => a.fromGrave).map(a => [id, a])); // the ones that work from a graveyard
   const ctxOf = e => ({ you: e.you, self: e.source, chosenType: s.objs[e.source]?.chosen?.type, chosenColor: s.objs[e.source]?.chosen?.color });
   const collect = view => {
     const list = [];
     for (const f of s.fx) if (f.until !== 'source' || s.objs[f.source]?.zone === 'battlefield' && !s.objs[f.source].phased && (!f.held || s.objs[f.source].controller0 === f.you)) list.push({ key: 'fx' + f.id, ts: f.ts, mods: f.mods, ids: f.ids, you: f.you, source: f.source, fixed: true });
     for (const id of s.zones.command) { const o = s.objs[id]; if (o.emblem) for (const a of o.def.abilities) if (a.kind === 'static' && !a.unknown) list.push({ key: `${id}/${a.text}/${a.mods.map(m => m.layer).join()}`, ts: o.ts, mods: a.mods, affects: a.affects, cond: a.cond, you: o.controller, source: id }); }
+    for (const [id, a] of graves) list.push({ key: `${id}/${a.text}/${a.mods.map(m => m.layer).join()}`, ts: s.objs[id].ts, mods: a.mods, affects: a.affects, cond: a.cond, you: s.objs[id].owner, source: id });
     for (const [id, ch] of view) for (let i = 0; i < ch.abilities.length; i++) {
       const a = ch.abilities[i];
-      if (a.kind !== 'static' || a.unknown || a.zones && !a.affects) continue;
+      if (a.kind !== 'static' || a.unknown || a.zones && !a.affects || a.fromGrave) continue;
       list.push({ key: `${id}/${a.text}/${a.mods.map(m => m.layer).join()}/${i > 90 ? i : ''}`, ts: s.objs[id].ts, mods: a.mods, affects: a.affects, cond: a.cond, cda: a.cda, you: ch.controller, source: id });
     }
     for (const id of view.keys()) { const o = s.objs[id]; for (const k in o.counters) if (o.counters[k] > 0 && KEYWORD_COUNTERS.has(k)) list.push({ key: `${id}/counter/${k}`, ts: o.counterTs?.[k] ?? o.ts, mods: [{ layer: 6, add: keyword(k) }], ids: [id], fixed: true }); } // 122.1b
@@ -133,6 +135,7 @@ export function computeField(game, again = 0) {
     return free[0];
   }
 }
+const NONCREATURE_SUBS = new Set(['Aura', 'Equipment', 'Vehicle', 'Food', 'Treasure', 'Clue', 'Saga', 'Shrine', 'Curse', 'Room', 'Class', 'Case', 'Role', 'Background']);
 const KEYWORD_COUNTERS = new Set(['flying', 'first strike', 'double strike', 'deathtouch', 'haste', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'trample', 'vigilance', 'shadow', 'decayed']);
 
 function change(game, ch, m, ctx, o) {
@@ -141,6 +144,8 @@ function change(game, ch, m, ctx, o) {
   if (m.control !== undefined) r.controller = m.control === 'you' ? ctx.you : m.control;
   if (m.types) { r.types = [...m.types, ...ch.types.filter(t => m.keepLand && t === 'land')]; r.subtypes = [...(m.subs || [])]; r.allTypes = false; }
   if (m.addTypes) r.types = [...new Set([...r.types, ...m.addTypes])];
+  if (m.notCreature) { r.types = r.types.filter(t => t !== 'creature'); r.subtypes = r.subtypes.filter(x => LAND_SUBS.has(x) || NONCREATURE_SUBS.has(x)); }
+  if (m.addChosenSub && ctx.chosenType) r.subtypes = [...new Set([...r.subtypes, ctx.chosenType])];
   if (m.addSubs) r.subtypes = [...new Set([...r.subtypes, ...m.addSubs])];
   if (m.creatureSubs) r.subtypes = [...r.subtypes.filter(x => LAND_SUBS.has(x) || ['Aura', 'Equipment', 'Vehicle', 'Food', 'Treasure', 'Clue'].includes(x)), ...m.creatureSubs], r.allTypes = false;
   if (m.addSupers) r.supertypes = [...new Set([...r.supertypes, ...m.addSupers])];

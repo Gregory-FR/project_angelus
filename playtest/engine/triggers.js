@@ -47,7 +47,8 @@ export const triggerMethods = {
     const ctx = { you, self: c.id, src: c, it: hit.it || [], map: hit.map || {}, that: hit.that, n: hit.n ?? 0, defending: hit.defending, attacked: hit.attacked, x: this.obj(c.id)?.x, stormCount: e?.before, ...extra };
     if (a.cond && !this.cond(a.cond, ctx)) return; // 603.4, checked again on resolution
     if (a.limit) { const k = `${c.id}/${a.text}`; if (this.s.onceUsed[k]) return; this.s.onceUsed[k] = true; }
-    let times = 1;
+    let times = 1; if (e?.kinds) ctx.kinds = e.kinds;
+    for (const [v, r] of this.ruleAbilities('doubleOf')) if (v.controller === you && (r.s.self ? v.id === c.id : r.s.attached ? this.obj(v.id)?.attachedTo === c.id : matches(r.s.filter, c, { you, self: v.id, chosenType: this.obj(v.id)?.chosen?.type }))) times++;
     for (const v of (before || this.field()).values()) for (const r of v.abilities) if (r.kind === 'playerRule' && r.q === 'double' && v.controller === you && e && e.type === r.on && e.ch && matches(r.filter, e.ch, { you, self: v.id }) && !hit.fromStack) times++;
     if (e?.type === 'enters') for (const v of this.field().values()) for (const r of v.abilities) if (r.q === 'noEnterTriggers' && matches(r.filter, e.ch, { you: v.controller })) return;
     for (let k = 0; k < times; k++) this.s.pend.push({ controller: you, source: c.id, name: c.name, ability: a, ch: c, ctx, cause: hit.cause || this.describe(e), extra: k > 0 });
@@ -71,7 +72,8 @@ export const triggerMethods = {
       }
       case 'attacks': {
         const r = subj(e.id, e.ch); if (!r.ok) return null;
-        if (t.alone && e.total !== 1) return null;
+        if (t.alone && e.total !== 1 || t.firstThisTurn && e.nth !== 1) return null;
+        if (t.mostLife && (!isPlayer(e.to) || this.alive().some(i => this.player(i).life > this.player(num(e.to)).life))) return null;
         if (t.others) { const o = e.all.filter(x => x !== e.id && (!t.greater || (this.ch(x)?.power ?? 0) > (e.ch.power ?? 0))); if (o.length < t.others) return null; }
         if (t.defender === 'you' && e.defending !== you || t.defender === 'opp' && e.defending === you) return null;
         return { ...it, that: e.defending, defending: e.defending, attacked: e.to, isSelf: r.isSelf };
@@ -81,7 +83,7 @@ export const triggerMethods = {
       case 'blocks': { if (t.s?.self && e.id === c.id || t.s?.filter && matches(t.s.filter, e.ch, ctx) || subj(e.id, e.ch).ok) { if (t.blocked === 'self' && e.blocked !== c.id) return null; if (!t.each && !e.first && t.blocked !== 'self') return null; return { it: [t.blocked === 'self' || !t.each ? e.id : e.blocked], defending: you }; } return null; }
       case 'becomesBlocked': { const r = subj(e.id, e.ch); if (!r.ok || !t.each && !e.first) return null; return { it: [t.each ? e.by : t.s.self ? c.id : e.id], defending: e.defending, n: e.count }; }
       case 'damage': {
-        if (t.combat && !e.combat) return null;
+        if (t.combat && !e.combat || t.noncombat && e.combat) return null;
         const r = subj(e.source, e.ch); if (!r.ok) return null;
         const p = isPlayer(e.to) ? num(e.to) : null;
         if (t.to === 'player' && p == null || t.to === 'opp' && (p == null || p === you) || t.to === 'you' && p !== you || t.to === 'creature' && (p != null || !this.ch(e.to)?.types.includes('creature'))) return null;
@@ -119,6 +121,8 @@ export const triggerMethods = {
       case 'tokenMade': return e.player === you && matches(t.filter, this.ch(e.id), ctx) ? { ...it } : null;
       case 'activate': { if (!who(t.who, e.player, you)) return null; const r = subj(e.source, this.ch(e.source)); return r.ok ? { it: [e.source], that: e.player } : null; }
       case 'tappedForMana': { const r = subj(e.id, e.ch); return r.ok && who(t.who, e.player, you) ? { ...it, that: e.player } : null; }
+      case 'level': return e.id === c.id && e.level === t.level ? { ...it } : null;
+      case 'exploits': return e.id === c.id ? { ...it } : null;
       case 'chapter': return e.id === c.id && t.chapters.includes(e.chapter) ? { ...it } : null;
       default: return null;
     }
@@ -129,7 +133,9 @@ export const triggerMethods = {
       if (e.type === 'gainLife') { e.nth = this.count(e.player, 'gainedLife'); }
       if (e.type === 'loseLife') { e.nth = this.count(e.player, 'lostLife'); }
       if (e.type === 'draw') { e.nth = this.count(e.player, 'drew'); if (this.s.step === 'draw') e.stepNth = this.count(e.player, 'drewInStep'); }
-      if (e.type === 'youAttack') this.count(e.player, 'attacked');
+      if (e.type === 'gainLife') this.count(e.player, 'lifeGained', e.amount); if (e.type === 'loseLife') this.count(e.player, 'lifeLost', e.amount);
+      if (e.type === 'tokenMade') this.count(e.player, 'tokens'); if (e.type === 'attacks') e.nth = this.count('a' + e.id, 'attacks');
+      if (e.type === 'youAttack') { this.count(e.player, 'attacked'); this.count(e.player, 'attackers', e.ids.length); }
       if (e.type === 'targeted') this.count('t' + e.id, 'targeted');
     }
   },
@@ -200,6 +206,7 @@ export const triggerMethods = {
     this.fire(!o.isCopy && (o.targets || []).flat().some(k => { const w = against(k); return w === true || typeof w === 'number' && w !== o.controller; }) ? [...ev, { type: 'crime', player: o.controller }] : ev);
     for (const e of ev) { // ward (702.21) is a triggered ability with a cost
       const c = this.ch(e.id); if (!c || c.controller === e.player) continue;
+      for (const a of c.abilities) if (a.kind === 'ward') this.s.pend.push({ controller: c.controller, source: c.id, name: c.name, ch: c, ability: { text: `Ward—${a.say}`, effect: { targets: [], steps: [{ do: 'special', fn: 'theyPay', who: { ref: 'controllerOf' }, cost: a.cost, text: a.say, no: [{ do: 'counter', what: { ref: 'it' } }] }] } }, ctx: { you: c.controller, self: c.id, it: [o.id], map: {} }, cause: 'it became a target' });
       for (const k of c.keywords) { const m = k.match(/^ward (\{.+)$/); if (m) this.s.pend.push({ controller: c.controller, source: c.id, name: c.name, ch: c, ability: { text: `Ward ${m[1].toUpperCase()}`, effect: { targets: [], steps: [{ do: 'counter', what: { ref: 'it' }, unless: m[1].toUpperCase() }] } }, ctx: { you: c.controller, self: c.id, it: [o.id], map: {}, that: e.player }, cause: `${c.name} became a target` }); }
     }
   },

@@ -1,11 +1,12 @@
 // Turns a card's printed text into abilities the engine can use.
 // Whatever isn't fully understood is kept as text and marked, so the table can say "do this by hand".
 import { SPECIALS } from './special.js';
+import { moreAmount, moreEach, CONDS, JOINED, CLAUSES2, moreMana, TRIGGERS2, moreStep, STATICS2, REPLACEMENTS2, RULES2, moreKeyword } from './more.js';
 import { parseFilter, toNumber, NUM, KW_LIST, KEYWORDS, COLOR_NAMES, TYPES, singular } from './filter.js';
 
 const SUPERS = ['Basic', 'Legendary', 'Snow', 'World', 'Ongoing', 'Token', 'Elite', 'Host'];
 const BASIC_MANA = { Plains: 'W', Island: 'U', Swamp: 'B', Mountain: 'R', Forest: 'G' };
-export const cap = s => s[0].toUpperCase() + s.slice(1);
+export const cap = s => s.slice(0, 1).toUpperCase() + s.slice(1);
 
 export function parseTypeLine(line = '') {
   const [left, right = ''] = line.split(/\s+—\s+/);
@@ -37,7 +38,11 @@ const EXPAND = [
   [/^training$/i, () => 'Whenever ~ and at least one other creature with greater power attack, put a +1/+1 counter on ~.'],
   [/^extort$/i, () => 'Whenever you cast a spell, you may pay {W/B}. If you do, each opponent loses 1 life and you gain that much life.'],
   [/^ingest$/i, () => 'Whenever ~ deals combat damage to a player, that player exiles the top card of their library.'],
-  [/^fading (\d+)$/i, m => `~ enters with ${N(m[1])} fade counters on it.`],
+  [/^fading (\d+)$/i, m => `~ enters with ${N(m[1])} fade counter${m[1] > 1 ? 's' : ''} on it.\nAt the beginning of your upkeep, do the fading procedure.`],
+  [/^cumulative upkeep ((?:\{[^}]+\})+)$/i, m => `At the beginning of your upkeep, do the cumulative upkeep procedure for ${m[1]}.`],
+  [/^cumulative upkeep—pay (\d+) life$/i, m => `At the beginning of your upkeep, do the cumulative upkeep procedure for ${m[1]} life.`],
+  [/^exploit$/i, () => 'When ~ enters, you may sacrifice a creature.'],
+  [/^myriad$/i, () => 'Whenever ~ attacks, do the myriad procedure.'],
   [/^modular (\d+)$/i, m => `~ enters with ${N(m[1])} +1/+1 counter${m[1] > 1 ? 's' : ''} on it.\nWhen ~ dies, you may put its +1/+1 counters on target artifact creature.`],
   [/^cycling ((?:\{[^}]+\})+)$/i, m => `${m[1]}, Discard this card: Draw a card.`],
   [/^storm$/i, () => 'When you cast this spell, copy it for each spell cast before it this turn. You may choose new targets for the copies.'],
@@ -48,14 +53,14 @@ const EXPAND = [
   [/^soulshift (\d+)$/i, m => `When ~ dies, you may return target Spirit card with mana value ${m[1]} or less from your graveyard to your hand.`],
   [/^fabricate (\d+)$/i, m => `When ~ enters, choose one —\n• Put ${N(m[1])} +1/+1 counter${m[1] > 1 ? 's' : ''} on ~.\n• Create ${m[1] > 1 ? N(m[1]) : 'a'} 1/1 colorless Servo artifact creature token${m[1] > 1 ? 's' : ''}.`],
   [/^rampage (\d+)$/i, m => `Whenever ~ becomes blocked, it gets +${m[1]}/+${m[1]} until end of turn for each creature blocking it beyond the first.`],
-  [/^vanishing (\d+)$/i, m => `~ enters with ${N(m[1])} time counters on it.`],
+  [/^vanishing (\d+)$/i, m => `~ enters with ${N(m[1])} time counter${m[1] > 1 ? 's' : ''} on it.\nAt the beginning of your upkeep, do the vanishing procedure.`],
   [/^dethrone$/i, () => 'Whenever ~ attacks the player with the most life or tied for most life, put a +1/+1 counter on ~.'],
   [/^melee$/i, () => 'Whenever ~ attacks, it gets +1/+1 until end of turn for each opponent you attacked this combat.'],
 ];
 
 // ---------- amounts ----------
 
-function amount(s) {
+export function amount(s) {
   const t = s.trim();
   if (/^x$/i.test(t)) return { x: true };
   const n = toNumber(t); if (n != null) return n;
@@ -63,9 +68,10 @@ function amount(s) {
   return null;
 }
 /** "the number of creatures you control", "~'s power" ... */
-function bigAmount(s) {
+export function bigAmount(s) {
   s = s.trim().replace(/\.$/, '');
-  let m;
+  let m; const more = moreAmount(s); if (more) return more;
+  if ((m = s.match(/^(?:that (?:permanent|spell|artifact|enchantment|planeswalker|land)|the (?:creature|permanent|spell))'s (power|toughness|mana value)$/i))) return { stat: /mana/i.test(m[1]) ? 'mv' : m[1].toLowerCase(), of: { ref: 'it' } };
   if ((m = s.match(/^(?:twice )(.*)$/i))) { const a = bigAmount(m[1]); return a && { times: 2, of: a }; }
   if ((m = s.match(/^(.*?) plus (one|\d+)$/i))) { const a = bigAmount(m[1]); return a && { plus: toNumber(m[2]), of: a }; }
   if (/^(?:your|you have) life total$|^your life total$/i.test(s)) return { life: true };
@@ -82,9 +88,9 @@ function bigAmount(s) {
   if (/^your devotion to (white|blue|black|red|green)$/i.test(s)) return { devotion: COLOR_NAMES[s.split(' ').pop().toLowerCase()] };
   return amount(s);
 }
-function forEach(s) {
+export function forEach(s) {
   s = s.trim();
-  let m;
+  let m; const more = moreEach(s); if (more) return more;
   if ((m = s.match(/^(\S+) counter on (~|it)$/i))) return { counters: m[1].toLowerCase(), on: { ref: m[2] === '~' ? 'self' : 'it' } };
   if ((m = s.match(/^card in (your|their) hand$/i))) return { hand: 'you' };
   if ((m = s.match(/^(.+?) in your graveyard$/i))) { const f = parseFilter(m[1]); return f && { countGrave: f, whose: 'you' }; }
@@ -100,9 +106,10 @@ function forEach(s) {
 const PLAYER_TARGET = { 'target player': 'any', 'target opponent': 'opp' };
 
 /** Reads "target creature you control", "up to two other target creatures", "any target", "target player" */
-function readTarget(s) {
+export function readTarget(s) {
   s = s.trim();
   let m;
+  if ((m = s.match(/^any number of (other )?target (.+)$/i))) { const t = readTarget(`target ${m[1] || ''}${m[2]}`); return t && { ...t, min: 0, max: 99, text: s }; }
   if (/^(?:any target|any other target)$/i.test(s)) return { min: 1, max: 1, any: true, other: /other/i.test(s), text: s };
   if (PLAYER_TARGET[s.toLowerCase()]) return { min: 1, max: 1, player: PLAYER_TARGET[s.toLowerCase()], text: s };
   if (/^target (?:player or planeswalker|opponent or planeswalker)$/i.test(s)) return { min: 1, max: 1, player: /opponent/i.test(s) ? 'opp' : 'any', filter: parseFilter('planeswalker'), text: s };
@@ -122,7 +129,7 @@ function readTarget(s) {
 }
 
 /** A reference inside an effect. Adds to p.targets when it is a target. */
-function ref(s, p) {
+export function ref(s, p) {
   s = s.trim().replace(/\.$/, '');
   if (/^(?:~|this creature|this permanent|this spell)$/i.test(s)) return { ref: 'self' };
   if (/^(?:it|him|her)$/i.test(s)) return { ref: 'it' };
@@ -139,9 +146,13 @@ function ref(s, p) {
   const t = readTarget(s);
   if (t) { p.targets.push(t); return { ref: 'target', i: p.targets.length - 1 }; }
   if (/^(?:all|each) /i.test(s)) { const f = parseFilter(s); return f && !f.spell && !f.card ? { ref: 'each', filter: f } : null; }
+  const q = s.match(new RegExp(`^(?:(up to )(${NUM})|a|an|another|(one|two|three)) (.+)$`, 'i'));
+  if (q && !/target/i.test(s)) { const f = parseFilter((/^another/i.test(s) ? 'another ' : '') + q[4]); return f && !f.spell && !f.card ? { ref: 'choose', filter: f, min: q[1] ? 0 : toNumber(q[3] || 'one'), max: toNumber(q[2] || q[3] || 'one'), text: s } : null; }
+  if (GROUP.test(s) && !new RegExp(`^(?:${NUM}|x|any|target|enchanted|equipped|that|those|the) `, 'i').test(s)) { const f = parseFilter(s); return f && !f.spell && !f.card ? { ref: 'each', filter: f } : null; }
   return null;
 }
-const isPlayers = r => r && ['you', 'thatPlayer', 'defending', 'opponents', 'players', 'controllerOf', 'ownerOf'].includes(r.ref);
+const GROUP = /(?:^|\s)(?:creatures|permanents|artifacts|enchantments|lands|planeswalkers|tokens|commanders|Vehicles|Equipment|Elves|Wolves|Werewolves|Dwarves|Allies|Merfolk|Eldrazi|Plains|(?:[A-Z][a-z]+(?<![s])s))(?= |$)/;
+export const isPlayers = r => r && ['you', 'thatPlayer', 'defending', 'opponents', 'players', 'controllerOf', 'ownerOf'].includes(r.ref);
 
 // ---------- tokens ----------
 
@@ -161,7 +172,7 @@ export function tokenDef(o) {
   return def;
 }
 const KNOWN = Object.keys(KNOWN_TOKENS).join('|');
-function readToken(s) {
+export function readToken(s) {
   let m, tapped = false, attacking = false;
   s = s.trim().replace(/\.$/, '');
   if ((m = s.match(/ that(?:'s| are) tapped and attacking$/i))) { tapped = attacking = true; s = s.slice(0, m.index); }
@@ -185,7 +196,7 @@ const DUR = '(?: until end of turn| this turn)';
 const PT = '([+-](?:\\d+|x))/([+-](?:\\d+|x))';
 const pt = v => /x/i.test(v) ? { x: true, neg: v[0] === '-' } : +v;
 const kwSplit = s => s.split(/\s*,\s*(?:and )?|\s+and\s+(?!from)/i).map(k => k.trim().toLowerCase()).filter(Boolean);
-const allKw = s => { const k = kwSplit(s); return k.every(x => !NOT_YET.has(x.toLowerCase()) && new RegExp(`^${KW_LIST}$`, 'i').test(x)) ? k : null; };
+export const allKw = s => { const k = kwSplit(s); return k.every(x => !NOT_YET.has(x.toLowerCase()) && new RegExp(`^${KW_LIST}$`, 'i').test(x)) ? k : null; };
 const R = (re, fn) => [re, fn];
 
 /** Every pattern matches a whole clause. A handler returns steps, or null when a part of it isn't understood. */
@@ -305,7 +316,7 @@ function manaText(s) {
   if ((m = s.match(/^\{([WUBRGC])\} for each (.+)$/i))) { const n = forEach(m[2]); return n && { each: m[1], amount: n }; }
   if ((m = s.match(/^an amount of \{([WUBRGC])\} equal to (.+)$/i))) { const n = bigAmount(m[2]); return n && { each: m[1], amount: n }; }
   if ((m = s.match(/^x mana of any one color, where x is (.+)$/i))) { const n = bigAmount(m[1]); return n && { each: '*', amount: n }; }
-  return null;
+  return moreMana(s);
 }
 
 // ---------- conditions ("if ...", "as long as ...") ----------
@@ -343,24 +354,28 @@ export function parseCond(s) {
     [/^(?:enchanted|equipped) creature is (?:a |an )?(.+)$/i, m => { const f = parseFilter(m[1]); return f && { c: 'attached', filter: f }; }],
     [/^you're the monarch$/i, () => ({ c: 'monarch' })],
   ];
-  for (const [re, fn] of T) if ((m = s.match(re))) { const r = fn(m); if (r) return r; }
+  for (const [re, fn] of [...T, ...CONDS]) if ((m = s.match(re))) { const r = fn(m); if (r) return r; }
   return null;
 }
-const withYou = f => ({ ...f, ctrl: f.ctrl || 'you' });
+export const withYou = f => ({ ...f, ctrl: f.ctrl || 'you' });
 
 /** Effect text -> {targets, steps} or null when any part isn't understood. */
 export function parseEffect(text, p = { targets: [] }) {
   const src = text.trim();
   for (const [re, fn] of SPECIALS) { const m = src.match(re); if (m) { const e = fn(m); return { targets: [...p.targets, ...(e.targets || [])], steps: e.steps }; } }
-  if (/^choose (?:one|two|three|any number|up to|one or)/i.test(src) && src.includes('\n•')) return parseModes(src);
+  if (/^choose (?:one|two|three|four|any number|up to|one or)/i.test(src) && src.includes('\n•')) return parseModes(src);
   const steps = [];
   // sentences, with quoted text kept whole
   const quotes = []; const safe = src.replace(/"[^"]*"/g, q => { quotes.push(q); return `"${quotes.length - 1}"`; });
   const back = s => s.replace(/"(\d+)"/g, (_, i) => quotes[i]);
   let sent = safe.split(/(?<=\.)\s+|\n+/).map(s => back(s).trim()).filter(Boolean);
   // sentences that only finish the one before
-  sent = sent.reduce((a, s) => { if (a.length && /^(?:it's|they're) still |^(?:it|they) can't be regenerated/i.test(s)) a[a.length - 1] += ' ' + s; else a.push(s); return a; }, []);
-  for (let i = 0; i < sent.length; i++) {
+  sent = sent.reduce((a, s) => { if (a.length && /^(?:it's|they're) still |^(?:it|they) can't be regenerated|^spend this mana only to |^this mana can't be spent to |^until end of turn, you don't lose this mana as steps and phases end/i.test(s)) a[a.length - 1] += ' ' + s; else a.push(s); return a; }, []);
+  outer: for (let i = 0; i < sent.length; i++) {
+    for (let k = Math.min(sent.length, i + 4); k > i + 1 || k === i + 1; k--) { // several sentences that are one instruction
+      const joined = sent.slice(i, k).join(' '), keep = p.targets.length;
+      for (const [re, fn] of JOINED) { const m = joined.match(re), r = m && fn(m, p); if (r) { steps.push(...r); i = k - 1; continue outer; } p.targets.length = keep; }
+    }
     const s = sent[i];
     const st = sentence(s.replace(/\.$/, '').replace(/\.(?= )/g, '.'), p, steps);
     if (!st) return null;
@@ -371,13 +386,17 @@ export function parseEffect(text, p = { targets: [] }) {
 function parseModes(src) {
   const [head, ...rest] = src.split(/\n•\s*/);
   const modes = rest.map(t => parseEffect(t.replace(/^[^—.]{1,40} — /, '')));
-  const h = head.toLowerCase();
+  let h = head.toLowerCase(), more = {}, q;
+  if ((q = h.match(/^choose one that hasn't been chosen( this turn)?\s*—?\s*$/))) { more = { fresh: q[1] ? 'turn' : 'ever' }; h = 'choose one —'; }
+  if ((q = head.match(/^choose one\. (?:if (.+?),? you may choose both instead)\.$/i))) { const c = parseCond(q[1]); if (!c) return null; more = { moreIf: c, more: [1, 2] }; h = 'choose one —'; }
   const n = /one or both/.test(h) ? [1, 2] : /one or more/.test(h) ? [1, 99] : /any number/.test(h) ? [0, 99] : /up to (one|two|three)/.test(h) ? [0, toNumber(h.match(/up to (\w+)/)[1])] : /choose two/.test(h) ? [2, 2] : /choose three/.test(h) ? [3, 3] : /^choose one\s*(?:—|-)?\s*$/.test(h.trim()) ? [1, 1] : null;
-  return n && modes.every(Boolean) ? { modes, texts: rest.map(t => t.trim()), choose: n, targets: [] } : null;
+  return n && modes.every(Boolean) ? { modes, texts: rest.map(t => t.trim()), choose: n, targets: [], ...more } : null;
 }
-function sentence(s, p, before) {
+export function sentence(s, p, before) {
   let m;
   s = s.trim();
+  if ((m = s.match(/^attach (?:~|it) to (.+)$/i)) && !before.length) { const r = ref(m[1], p); if (r && !isPlayers(r)) return [{ do: 'attach', to: r }]; } // "it" is this card when nothing else has been named yet
+  if ((m = s.match(/^(?:it|they|that token|those tokens) ha(?:s|ve) "([^"]+)"$/i)) && before.at(-1)?.do === 'token') { const k = before.at(-1).token, d = k.def; k.def = tokenDef({ ...d, text: [d.text, cap(m[1]).replace(/\bthis (?:token|creature|artifact)\b/gi, '~')].filter(Boolean).join('\n') }); return k.def.abilities.some(a => a.unknown) ? null : []; }
   if ((m = s.match(/^then (.+)$/i))) s = cap(m[1]);
   if ((m = s.match(/^until end of turn, (.+)$/i))) s = `${m[1]} until end of turn`;
   if ((m = s.match(/^at the beginning of (the next end step|your next upkeep|the next turn's upkeep|the end step|your next end step), (.+)$/i)) || (m = s.match(/^(.+?) at the beginning of (the next end step|your next upkeep|the next turn's upkeep|your next end step)$/i))) {
@@ -399,9 +418,10 @@ function sentence(s, p, before) {
     const inner = sentence(cap(m[1]), p, before); if (!inner) return null;
     (last.otherwise ||= []).push(...inner); return [];
   }
-  if ((m = s.match(/^you may (?!choose new|choose a new|play an additional)(.+)$/i))) {
+  if ((m = s.match(/^you may (?!choose new|choose a new|play an additional|cast .+ this turn as though)(.+)$/i))) {
     const ifThen = m[1].match(/^(.+?)\. if you do, (.+)$/i);
     const inner = sentence(cap(ifThen ? ifThen[1] : m[1]), p, before);
+    if (inner?.length === 1 && inner[0].fn === 'theyPay') return [{ ...inner[0], no: [{ do: 'may', text: s.replace(/ unless .+$/i, ''), steps: inner[0].no, then: [] }] }]; // they decide first
     return inner && [{ do: 'may', text: s, steps: inner, then: [] }];
   }
   if ((m = s.match(/^if ([^,]+), (.+)$/i)) && !/^if you would|instead/i.test(s)) {
@@ -429,12 +449,15 @@ function sentence(s, p, before) {
   return null;
 }
 const positions = (s, re) => [...s.matchAll(new RegExp(re.source, 'gi'))].map(m => [m.index, m.index + m[0].length]);
-function clause(s, p) {
-  s = s.trim().replace(/\.$/, '');
+/** "a creature you control" without "target" is chosen on resolution, and only as the thing a step acts on. */
+const oddChoice = steps => steps.some(x => JSON.stringify({ ...x, what: undefined }).includes('"ref":"choose"') || x.what?.ref === 'choose' && !CHOOSES.has(x.do));
+const CHOOSES = new Set(['toHand', 'tap', 'untap', 'counters', 'pump', 'exile', 'destroy', 'toLibrary']);
+export function clause(s, p) {
+  s = s.trim().replace(/\.$/, '').replace(/^you (?=(?:untap|tap|put|create|exile|return|destroy|proliferate|populate|goad|attach|shuffle|look at|reveal|copy|remove|double|amass|counter) )/i, '');
   const keep = p.targets.length;
-  for (const [re, fn] of CLAUSES) {
+  for (const [re, fn] of [...CLAUSES, ...CLAUSES2]) {
     const m = s.match(re); if (!m) continue;
-    const r = fn(m, p); if (r) return r;
+    const r = fn(m, p); if (r && !oddChoice(r)) return r;
     p.targets.length = keep;
   }
   return null;
@@ -442,7 +465,7 @@ function clause(s, p) {
 
 // ---------- trigger conditions ----------
 
-function subject(s) {
+export function subject(s) {
   s = s.trim();
   let m;
   if (/^(?:~|this creature)$/i.test(s)) return { self: true };
@@ -542,8 +565,8 @@ function atTrigger(s) {
 /** The part between "whenever" and the comma -> trigger, or null */
 export function parseTrigger(word, cond) {
   let c = cond.trim(), once = false;
-  if (/^at$/i.test(word)) { const t = atTrigger(c); return t && t.whose ? { on: ['step'], ...t } : null; }
-  for (const [re, fn] of TRIGGERS) { const m = c.match(re); if (m) { const t = fn(m); if (t) return t; } }
+  if (/^at$/i.test(word)) { const t = atTrigger(c) || moreStep(c); return t && t.whose ? { on: ['step'], ...t } : null; }
+  for (const [re, fn] of [...TRIGGERS, ...TRIGGERS2]) { const m = c.match(re); if (m) { const t = fn(m); if (t) return t; } }
   // "Whenever A or whenever B"
   const two = c.split(/ (?:and|or) (?:when|whenever) /i);
   if (two.length === 2) { const a = parseTrigger(word, two[0]), b = parseTrigger(word, two[1]); if (a && b) return { any: [a, b] }; }
@@ -573,6 +596,10 @@ export function parseCost(s) {
     else if ((m = t.match(/^tap (\w+) (untapped .+)$/i)) && toNumber(m[1]) != null) { const f = parseFilter(m[2]); if (!f) return null; c.tapOther = { n: toNumber(m[1]), filter: f }; }
     else if ((m = t.match(/^tap another (untapped .+)$/i))) { const f = parseFilter('another ' + m[1]); if (!f) return null; c.tapOther = { n: 1, filter: f }; }
     else if (/^exile ~ from your graveyard$/i.test(t)) c.exileSelfGrave = true;
+    else if ((m = t.match(/^exile (\w+) (.+? )?cards? from your hand$/i)) && toNumber(m[1]) != null) { const f = m[2] ? parseFilter(m[2] + 'card') : null; if (m[2] && !f) return null; c.exileHand = { n: toNumber(m[1]), filter: f }; }
+    else if ((m = t.match(/^return (\w+) (.+?) to (?:its|their) owner's hand$/i)) && toNumber(m[1]) != null) { const f = parseFilter((/^another$/i.test(m[1]) ? 'another ' : '') + m[2]); if (!f || f.card) return null; c.returnOther = { n: toNumber(m[1]), filter: f }; }
+    else if (/^exile ~ from your hand$/i.test(t)) c.exileSelfHand = true;
+    else if ((m = t.match(/^pay life equal to (.+)$/i))) { const n = bigAmount(m[1]); if (n == null || n.x || n.event) return null; c.lifeNum = n; }
     else if (/^exile ~$/i.test(t)) c.exileSelf = true;
     else if (/^return ~ to its owner's hand$/i.test(t)) c.returnSelf = true;
     else if ((m = t.match(/^exile (\w+) (.*?)cards? from your graveyard$/i)) && toNumber(m[1]) != null) { const f = m[2].trim() ? parseFilter(m[2] + 'card') : null; if (m[2].trim() && !f) return null; c.exileGrave = { n: toNumber(m[1]), filter: f }; }
@@ -585,7 +612,7 @@ export function parseCost(s) {
 // ---------- static abilities ----------
 
 const PTs = '([+-]\\d+)/([+-]\\d+)';
-function affected(s) {
+export function affected(s) {
   s = s.trim();
   if (/^~$/.test(s)) return 'self';
   if (/^(?:enchanted|equipped) (?:creature|permanent|land|artifact|planeswalker)$/i.test(s)) return 'attached';
@@ -626,7 +653,7 @@ const STATICS = [
   S(/^(.+?) can't be blocked by (.+)$/i, m => { const a = affected(m[1]); const f = /more than one creature/i.test(m[2]) ? 'one' : parseFilter(m[2]); return a && f && { affects: a, mods: [{ layer: 6, rule: "can't be blocked by", by: f }] }; }),
   S(/^~ can block only creatures with flying$/i, () => ({ affects: 'self', mods: [{ layer: 6, rule: 'blocks only flying' }] })),
 ];
-function grants(s) {
+export function grants(s) {
   const quoted = []; const rest = s.replace(/"([^"]+)"/g, (_, q) => { quoted.push(q); return '"'; }).replace(/,? and "$/, '').replace(/^"$/, '').trim();
   const mods = [];
   if (rest) { if (rest.includes('"')) return null; const k = allKw(rest); if (!k) return null; for (const x of k) mods.push({ layer: 6, add: keyword(x) }); }
@@ -749,13 +776,15 @@ export function parseText(raw, def) {
   // join bullet lists to the line that starts them
   const lines = [];
   for (const l of text.split('\n').filter(Boolean)) { if (l.startsWith('•') && lines.length) lines[lines.length - 1] += '\n' + l; else lines.push(l); }
-  const spellLines = [];
+  const spellLines = []; let level = 0;
   for (let line of lines) {
     let m;
     const shown = line;
     if ((m = line.match(/^((?:I|II|III|IV|V|VI)(?:, (?:I|II|III|IV|V|VI))*) — ([^]+)$/)) && def.subtypes.includes('Saga')) {
       const e = parseEffect(m[2]); out.push({ kind: 'triggered', text: shown, trig: { on: ['chapter'], chapters: m[1].split(', ').map(r => ROMAN[r]) }, effect: e, effectText: m[2], unknown: !e }); continue;
     }
+    if (def.subtypes.includes('Class') && (m = line.match(/^((?:\{[^}]+\})+): Level (\d)$/))) { level = +m[2]; out.push({ kind: 'activated', cost: { mana: m[1] }, sorcery: true, cond: { c: 'level', n: level - 1 }, text: shown, effectText: line, effect: { targets: [], steps: [{ do: 'special', fn: 'levelUp', n: level }] } }); continue; }
+    if (level) { const before = out.length; const l = parseText(line, { ...def, name: '', subtypes: [] }); for (const a of l) { const c = { c: 'level', n: level, up: true }; if (a.kind === 'playerRule' && !WITH_COND.has(a.q) || a.kind === 'replacement') a.unknown = true; out.push({ ...a, cond: a.cond ? { c: 'and', list: [c, a.cond] } : c }); } if (out.length > before) continue; }
     if (KW_LINE.test(line)) { for (const k of line.split(/\s*[,;]\s*/)) addKeyword(k, out, def); continue; }
     const single = oddKeyword(line, def); if (single) { out.push(...single); continue; }
     if (new RegExp(`^${KW_LIST}$`, 'i').test(line)) { addKeyword(line, out, def); continue; }
@@ -773,7 +802,7 @@ export function parseText(raw, def) {
   return out;
 }
 /** Keywords the engine knows by name but doesn't carry out yet. */
-const NOT_YET = new Set(['convoke', 'delve', 'banding', 'myriad', 'riot', 'decayed', 'improvise', 'affinity', 'sunburst', 'provoke', 'exploit', 'soulbond', 'ascend', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'landwalk', 'partner']);
+const NOT_YET = new Set(['banding', 'riot', 'decayed', 'affinity', 'sunburst', 'provoke', 'exploit', 'soulbond', 'daybound', 'nightbound', 'enlist', 'read ahead', 'ravenous', 'landwalk']);
 function addKeyword(k, out, def) {
   k = k.trim(); out.push(NOT_YET.has(k.toLowerCase()) ? { ...keyword(k), unknown: true } : keyword(k));
   for (const [re, fn] of EXPAND) { const m = k.match(re); if (m) for (const l of fn(m).split(/\n(?!•)/)) { const a = ability(l, def, false); if (a) out.push(...[a].flat().map(x => ({ ...x, text: k, from: k.toLowerCase() }))); else out.push({ kind: 'static', text: k, unknown: true }); } }
@@ -803,6 +832,7 @@ function oddKeyword(line, def) {
   if ((m = line0.match(/^(?:(basic land|plains|island|swamp|mountain|forest|[A-Z][a-z]+))cycling ((?:\{[^}]+\})+)$/i))) return [{ kind: 'activated', zone: 'hand', cycling: true, cost: { mana: m[2], discardSelf: true }, text: line, effect: { targets: [], steps: [{ do: 'search', filter: parseFilter((/basic/i.test(m[1]) ? 'basic land' : cap(m[1].toLowerCase())) + ' card'), amount: 1, to: 'hand', reveal: true }] } }];
   if ((m = line0.match(/^crew (\d+)$/i))) return [{ kind: 'activated', crew: +m[1], cost: { crew: +m[1] }, text: line, effect: { targets: [], steps: [{ do: 'become', what: { ref: 'self' }, addTypes: ['creature'], keepColor: true, eot: true }] } }];
   if ((m = line0.match(/^morph(?: |—)((?:\{[^}]+\})+)$/i))) return [{ kind: 'morph', cost: m[1], text: line, unknown: true }];
+  if ((m = line0.match(/^as an additional cost to cast (?:this spell|~), (.+)$/i)) && / or /.test(line0)) { const e = moreKeyword(line, def); if (e) return e; }
   if ((m = line0.match(/^as an additional cost to cast (?:this spell|~), (.+)$/i))) { const c = parseCost(cap(m[1])); return [{ kind: 'addcost', cost: c, text: line, unknown: !c }]; }
   if ((m = line0.match(/^protection from (.+)$/i))) { const f = parseFilter(m[1].replace(/s$/, '')); return f || /^everything$/i.test(m[1]) ? [{ ...keyword(line0), prot: f || 'everything' }] : null; }
   if (/^changeling$/i.test(line0)) return [keyword(line0)];
@@ -811,9 +841,9 @@ function oddKeyword(line, def) {
   if (/^(?:~|this spell) can't be countered$/i.test(line0)) return [{ kind: 'cantCounter', text: line }];
   if ((m = line0.match(/^this spell costs ((?:\{[^}]+\})+) more to cast for each target beyond the first$/i))) return [{ kind: 'strive', cost: m[1], text: line }];
   if ((m = line0.match(/^this spell costs \{(\d+|X)\} less to cast(?: for each (.+)|, where X is (.+)| if (.+))?$/i))) { const a = m[2] ? forEach(m[2]) : m[3] ? bigAmount(m[3]) : 1, c = m[4] ? parseCond(m[4]) : null; return a != null && (!m[4] || c) ? [{ kind: 'selfCost', times: m[1] === 'X' ? 1 : +m[1], amount: a, cond: c, text: line }] : null; }
-  return null;
+  return moreKeyword(line, def);
 }
-function ability(line, def, isSpell) {
+export function ability(line, def, isSpell) {
   let m;
   const bare = line.replace(/\.$/, '');
   // triggered
@@ -841,10 +871,11 @@ function ability(line, def, isSpell) {
     const cost = parseCost(line.slice(0, colon).replace(/^[A-Z][A-Za-z' -]{2,30} — /, ''));
     let rest = line.slice(colon + 1).trim(), sorcery = false, once = false, cond = null, q;
     if ((q = rest.match(/ Activate only (as a sorcery|during your turn|once each turn|as a sorcery and only once each turn|during your upkeep)\.$/i))) { rest = rest.slice(0, q.index); sorcery = /sorcery/i.test(q[1]); once = /once/i.test(q[1]); if (/your turn/i.test(q[1])) cond = { c: 'yourTurn' }; if (/upkeep/i.test(q[1])) cond = { c: 'step', step: 'upkeep' }; }
+    let less = null; if ((q = rest.match(/ This ability costs \{(\d+)\} less to activate (?:for each (.+?)|if (.+?))\.$/i))) { const n = q[2] ? forEach(q[2]) : 1, c = q[3] ? parseCond(q[3]) : null; if (n && (!q[3] || c)) { less = { n: +q[1], each: n, cond: c }; rest = rest.slice(0, q.index); } }
     let instantOnly = false; if ((q = rest.match(/ Activate only as an instant\.$/i))) { instantOnly = true; rest = rest.slice(0, q.index); }
     if ((q = rest.match(/ Activate only if (.+?)\.$/i))) { cond = parseCond(q[1]); if (!cond) return { kind: 'activated', cost, effect: null, effectText: rest, text: line, unknown: true }; rest = rest.slice(0, q.index); }
     const e = parseEffect(cap(rest));
-    const a = { kind: 'activated', cost, effect: e, effectText: rest, text: line, sorcery, once, instantOnly, cond, unknown: !cost || !e, zone: cost?.discardSelf ? 'hand' : cost?.exileSelfGrave || /^return ~ from your graveyard/i.test(rest) ? 'graveyard' : undefined };
+    const a = { kind: 'activated', cost, effect: e, effectText: rest, text: line, sorcery, once, instantOnly, cond, less, unknown: !cost || !e, zone: cost?.discardSelf || cost?.exileSelfHand ? 'hand' : cost?.exileSelfGrave || /^return ~ from your graveyard/i.test(rest) ? 'graveyard' : undefined };
     if (cost?.discardSelf) a.cycling = /^draw a card\.?$/i.test(rest);
     if (cost && ('loyalty' in cost || 'loyaltyX' in cost)) { a.loyalty = true; a.sorcery = true; }
     // 605.1a: no target, makes mana, not loyalty, moves nothing to or from a library
@@ -852,22 +883,28 @@ function ability(line, def, isSpell) {
     return a;
   }
   // replacement effects, player rules, static abilities
-  for (const [re, fn] of REPLACEMENTS) if ((m = bare.match(re))) { const r = fn(m); if (r) return { kind: 'replacement', ...r, text: line }; }
-  for (const [re, fn] of PLAYER_RULES) if ((m = bare.match(re))) { const r = fn(m); if (r) return [r].flat().map(x => ({ kind: 'playerRule', ...x, text: line })); }
+  for (const [re, fn] of [...REPLACEMENTS, ...REPLACEMENTS2]) if ((m = bare.match(re))) { const r = fn(m); if (r) return [r].flat().map(x => ({ kind: 'replacement', ...x, text: line })); }
+  const rules = playerRules(bare, line); if (rules) return rules;
+  if ((m = bare.match(/^(?:as long as ([^,]+), (.+)|(during your turn), (.+))$/i))) { const c = m[3] ? { c: 'yourTurn' } : parseCond(m[1]), l = c && playerRules(cap(m[2] || m[4]), line); if (l && l.every(a => WITH_COND.has(a.q))) return l.map(a => ({ ...a, cond: c })); }
   if (!isSpell || /^~ (?:can't be countered)/.test(line)) {
     const st = staticText(bare); if (st) return st.map(s => ({ kind: 'static', ...s, text: line }));
   }
+  return null;
+}
+const WITH_COND = new Set(['noCast', 'noActivate', 'playerHexproof', 'fromTop', 'noMaxHand', 'extraLand', 'cost', 'flash', 'untapOthers', 'abilityCost', 'noCounter']);
+function playerRules(bare, line) {
+  for (const [re, fn] of [...PLAYER_RULES, ...RULES2]) { const m = bare.match(re), r = m && fn(m); if (!r) continue; const l = [r].flat().map(x => x.static ? staticText(x.static)?.map(a => ({ kind: 'static', ...a, text: line })) : { kind: 'playerRule', ...x, text: line }); if (l.every(Boolean)) return l.flat(); }
   return null;
 }
 function staticText(s) {
   let cond = null, m;
   if ((m = s.match(/^as long as ([^,]+), (.+)$/i)) || (m = s.match(/^(during your turn), (.+)$/i))) { cond = /^during/i.test(m[1]) ? { c: 'yourTurn' } : parseCond(m[1]); if (!cond) return null; s = m[2]; }
   else if ((m = s.match(/^(.+?) as long as (.+)$/i))) { cond = parseCond(m[2]); if (!cond) return null; s = m[1]; }
-  s = s.replace(/^it (?=gets|has|can)/i, '~ ');
+  s = s.replace(/^it (?=gets|has|can)/i, cond?.c === 'attached' ? 'equipped creature ' : '~ ');
   const parts = [];
   for (const one of s.split(/\.\s+(?=(?:[^"]*"[^"]*")*[^"]*$)/)) {
     let hit = null;
-    for (const [re, fn] of STATICS) { if ((m = one.match(re))) { const r = fn(m); if (r) { hit = r; break; } } }
+    for (const [re, fn] of [...STATICS, ...STATICS2]) { if ((m = one.match(re))) { const r = fn(m); if (r) { hit = r; break; } } }
     if (!hit) { const two = one.match(/^(.+?) (gets? .+?|has .+?|have .+?) and (can't .+|attacks .+)$/i); if (two) { const a = staticText(`${two[1]} ${two[2]}`), b = staticText(`${two[1]} ${two[3]}`); if (a && b) { parts.push(...a, ...b); continue; } } return null; }
     parts.push(...[hit].flat());
   }
