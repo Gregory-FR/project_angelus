@@ -12,5 +12,6 @@ node shorts/make.cjs shorts/out/NAME.mp4 [--small]                              
 - `episodes/NAME.json` holds every spoken line. Change a line, run the four steps, and picture, captions and sounds follow the new voice by themselves.
 - `scenes/`: background, the two cards read out, the Ring tip, "how it works", the win, and the captions bar. A picture depends only on the time, so any frame can be drawn on its own.
 - `pictures/` and `out/` stay out of git. Pictures needed: the cards from Scryfall (`NAME.png` and `NAME-art.jpg`) and the "how it works" graphic.
-- The voice is Pico, a free voice that comes with Linux. A recording of your own can take its place: only `voice.wav` and `times.json` change.
+- The voice is Pico, a free voice that comes with Linux. It's only for practice; real videos get a real voice:
+  `python3 shorts/record.py EPISODE.json` prints the lines to read, and `python3 shorts/record.py EPISODE.json recording.m4a shorts/out/voice.wav shorts/out/times.json` puts your recording in its place (needs pocketsphinx and numpy). Read them in order, in one go.
 - So far the scenes are written for this one combo. For the next episode the card names, the marked lines of text and the steps should come from the episode file.
